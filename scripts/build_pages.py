@@ -43,7 +43,7 @@ def build(output, api_origin=""):
     version = sha256(worker.encode())
     for name in ("index.html", *ASSETS):
         version.update((output / name).read_bytes())
-    marker = "${cachePrefix}v6"
+    marker = "${cachePrefix}v7"
     if worker.count(marker) != 1:
         raise ValueError("Expected one cache version in sw.js")
     (output / "sw.js").write_text(worker.replace(marker, "${cachePrefix}" + version.hexdigest()[:16]), encoding="utf-8")
