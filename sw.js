@@ -1,0 +1,34 @@
+const cachePrefix = `nayana:${self.registration.scope}:`;
+const cacheVersion = `${cachePrefix}v1`;
+const shell = new URL('./index.html', self.registration.scope).href;
+const files = new Set([
+  './index.html', './styles.css', './app.js', './volunteer.png', './manifest.webmanifest',
+  './icon-192.png', './icon-512.png', './icon-maskable-512.png',
+].map((path) => new URL(path, self.registration.scope).href));
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(caches.open(cacheVersion).then((cache) => cache.addAll(
+    [...files].map((url) => new Request(url, { cache: 'reload' })),
+  )));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key.startsWith(cachePrefix) && key !== cacheVersion) await caches.delete(key);
+    }
+    await self.clients.claim();
+  })());
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+  const url = new URL(request.url);
+  const page = `${url.origin}${url.pathname}`;
+  const isAppPage = request.mode === 'navigate' && (page === shell || page === self.registration.scope);
+  if (isAppPage || files.has(request.url)) {
+    event.respondWith(caches.open(cacheVersion).then(async (cache) =>
+      await cache.match(isAppPage ? shell : request) || fetch(request)));
+  }
+});

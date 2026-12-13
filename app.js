@@ -1,0 +1,542 @@
+const byId = (id) => document.getElementById(id);
+const accessDialog = byId('access-dialog');
+const callDialog = byId('call-dialog');
+const callHeading = byId('call-heading');
+const callDescription = byId('call-description');
+const confirmCall = byId('confirm-call');
+const modeButton = byId('switch-mode');
+const playAudio = byId('play-audio');
+const endCall = byId('end-call');
+const muteButton = byId('toggle-mic');
+const callMedia = byId('call-media');
+const localVideo = byId('local-video');
+const remoteVideo = byId('remote-video');
+const volunteerToggle = byId('volunteer-toggle');
+const incoming = byId('incoming');
+const notification = byId('notification');
+const installButton = byId('install-app');
+const installDialog = byId('install-dialog');
+const preview = document.querySelector('meta[name="nayana-mode"]').content === 'preview';
+const pages = { home: 'Get assistance', history: 'Call history', volunteer: 'Volunteer mode' };
+
+let session;
+let sessionPromise;
+let activeCall = null;
+let online = false;
+let changingAvailability = false;
+let incomingKey;
+let callTrigger;
+let installPrompt;
+
+for (const icon of document.querySelectorAll('svg')) icon.setAttribute('aria-hidden', 'true');
+
+function readSetting(key, fallback) {
+  try {
+    return JSON.parse(localStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function saveSetting(key, value) {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Calls remain available when browser storage is disabled.
+  }
+}
+
+function setText(element, value) {
+  if (element.textContent !== value) element.textContent = value;
+}
+
+function route(focus = false) {
+  const hash = location.hash.slice(1);
+  if (hash === 'main') return;
+  const page = Object.hasOwn(pages, hash) ? hash : 'home';
+  for (const link of document.querySelectorAll('[data-page]')) {
+    if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
+    else link.removeAttribute('aria-current');
+  }
+  for (const name of Object.keys(pages)) byId(`page-${name}`).hidden = name !== page;
+  byId('page-label').textContent = pages[page];
+  document.title = `Nayana — ${pages[page]}`;
+  if (page === 'history') renderHistory();
+  if (focus) {
+    const heading = byId(`page-${page}`).querySelector('h1');
+    heading.tabIndex = -1;
+    heading.focus();
+  }
+}
+
+window.addEventListener('hashchange', () => route(true));
+document.querySelector('.skip-link').addEventListener('click', (event) => {
+  event.preventDefault();
+  byId('main').focus();
+});
+for (const control of document.querySelectorAll('[data-access]')) {
+  control.addEventListener('click', () => accessDialog.showModal());
+}
+for (const control of document.querySelectorAll('dialog [data-close]')) {
+  control.addEventListener('click', () => control.closest('dialog').close());
+}
+for (const key of ['large-text', 'high-contrast']) {
+  const control = byId(key);
+  control.checked = readSetting(`nayana-${key}`, false);
+  document.documentElement.classList.toggle(key, control.checked);
+  control.addEventListener('change', () => {
+    document.documentElement.classList.toggle(key, control.checked);
+    saveSetting(`nayana-${key}`, control.checked);
+  });
+}
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  void navigator.serviceWorker.register('./sw.js').catch(() => {});
+  installButton.hidden = window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+}
+window.addEventListener('beforeinstallprompt', (event) => {
+  event.preventDefault();
+  installPrompt = event;
+});
+window.addEventListener('appinstalled', () => {
+  installButton.hidden = true;
+  if (installDialog.open) installDialog.close();
+  byId('main').focus();
+  setText(notification, 'Nayana is installed.');
+});
+installButton.addEventListener('click', async () => {
+  if (installPrompt) {
+    const prompt = installPrompt;
+    installPrompt = null;
+    try {
+      await prompt.prompt();
+      return;
+    } catch {
+      // The browser menu remains available if the native prompt expires.
+    }
+  }
+  installDialog.showModal();
+});
+
+function callingUnavailable() {
+  if (preview) return 'Live calls are unavailable in this preview.';
+  if (!navigator.onLine) return 'You’re offline. Reconnect to request or answer a call.';
+  return '';
+}
+
+function updateConnectionNote() {
+  const message = callingUnavailable();
+  setText(byId('connection-note'), message);
+  volunteerToggle.setAttribute('aria-disabled', String(Boolean(message)));
+  setText(byId('install-note'), preview ? 'Live calls are unavailable in this preview.' : 'An internet connection is required for live calls.');
+  if (message) renderAvailability(null);
+}
+
+window.addEventListener('online', updateConnectionNote);
+window.addEventListener('offline', updateConnectionNote);
+
+function historyItems() {
+  return readSetting('nayana-history', []);
+}
+
+function renderHistory() {
+  const list = byId('history-list');
+  list.replaceChildren();
+  const items = historyItems();
+  if (!items.length) {
+    list.append(Object.assign(document.createElement('p'), { textContent: 'No completed calls yet.' }));
+    return;
+  }
+  for (const item of items) {
+    const entry = document.createElement('div');
+    entry.className = 'history-entry';
+    const label = Object.assign(document.createElement('strong'), { textContent: item.topic });
+    const date = new Date(item.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+    const detail = Object.assign(document.createElement('p'), { textContent: `${item.mode === 'video' ? 'Video' : 'Audio'} · ${date}` });
+    entry.append(label, detail);
+    list.append(entry);
+  }
+}
+
+async function send(action, data) {
+  const response = await fetch(`./api/${action}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(8000),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
+  return result;
+}
+
+async function api(action, data = {}) {
+  if (!session) {
+    sessionPromise ??= send('session', {});
+    try {
+      session = await sessionPromise;
+    } finally {
+      sessionPromise = null;
+    }
+  }
+  const currentSession = session;
+  try {
+    return await send(action, { ...data, token: currentSession.token });
+  } catch (error) {
+    if (error.status === 401 && session === currentSession) {
+      session = null;
+      online = false;
+      renderVolunteer([]);
+      if (activeCall?.id) finishCall('The connection to Nayana expired. Start a new call to try again.');
+    }
+    throw error;
+  }
+}
+
+function renderAvailability(count) {
+  const connected = Number.isInteger(count);
+  byId('availability-chip').dataset.online = String(connected && count > 0);
+  setText(byId('availability-badge'), !connected ? 'Unavailable' : count > 0 ? 'Available' : 'None online');
+  let message = callingUnavailable() || 'Nayana is reconnecting.';
+  if (connected) {
+    message = count === 0 ? 'No volunteers are free right now. You can still request a call.' :
+      count === 1 ? '1 volunteer is ready to take a call.' : `${count} volunteers are ready to take a call.`;
+  }
+  setText(byId('availability-copy'), message);
+}
+
+function renderVolunteer(requests) {
+  volunteerToggle.setAttribute('aria-pressed', String(online));
+  setText(volunteerToggle, online ? 'Go offline' : 'Go online');
+  setText(byId('volunteer-status'), online ? 'You’re online and can receive requests.' : 'You’re offline.');
+  const key = JSON.stringify({ online, requests, busy: Boolean(activeCall) });
+  if (key === incomingKey) return;
+  incomingKey = key;
+  const incomingLink = byId('incoming-link');
+  const count = online && !activeCall ? requests.length : 0;
+  if (count && incomingLink.hidden && location.hash !== '#volunteer') {
+    setText(notification, 'Incoming assistance call. Open Volunteer mode to answer.');
+  }
+  if (!count && notification.textContent.startsWith('Incoming assistance call')) notification.textContent = '';
+  incomingLink.hidden = !count;
+  setText(incomingLink.querySelector('span'), count > 1 ? `${count} incoming calls` : 'Incoming call');
+  const focusedRequest = incoming.contains(document.activeElement);
+  incoming.replaceChildren();
+  if (!requests.length) {
+    const message = online ? 'No incoming calls right now.' : 'Go online to see incoming calls.';
+    incoming.append(Object.assign(document.createElement('p'), { textContent: message }));
+  }
+  for (const request of requests) {
+    const entry = document.createElement('div');
+    entry.className = 'incoming-entry';
+    const label = Object.assign(document.createElement('strong'), { textContent: request.topic });
+    const answer = Object.assign(document.createElement('button'), {
+      className: 'button primary', type: 'button', textContent: 'Answer', disabled: Boolean(activeCall),
+    });
+    answer.setAttribute('aria-label', `Answer ${request.mode} call for ${request.topic.toLowerCase()}`);
+    answer.addEventListener('click', () => showCall({ ...request, role: 'volunteer', requestId: request.id, id: null }, answer));
+    entry.append(label, answer);
+    incoming.append(entry);
+  }
+  if (focusedRequest) (incoming.querySelector('button:not(:disabled)') || volunteerToggle).focus();
+}
+
+volunteerToggle.addEventListener('click', async () => {
+  if (callingUnavailable()) return;
+  changingAvailability = true;
+  volunteerToggle.disabled = true;
+  try {
+    const state = await api('availability', { online: !online });
+    online = state.online;
+    renderVolunteer(state.incoming);
+  } catch {
+    notification.textContent = 'Couldn’t update your availability. Try again.';
+  } finally {
+    changingAvailability = false;
+    volunteerToggle.disabled = false;
+    if (!callDialog.open) volunteerToggle.focus();
+  }
+});
+
+function showCall(call, trigger) {
+  if (activeCall || callDialog.open) return;
+  callTrigger = trigger;
+  const unavailable = callingUnavailable();
+  if (unavailable) {
+    finishCall(unavailable, 'Calling unavailable');
+    callDialog.showModal();
+    confirmCall.focus();
+    return;
+  }
+  activeCall = { ...call, ack: 0, candidates: [], connected: false };
+  const volunteering = call.role === 'volunteer';
+  callHeading.textContent = volunteering ? 'Answer assistance call' : 'Call a volunteer';
+  callDescription.textContent = volunteering ? `The caller needs help with ${call.topic.toLowerCase()}. You’ll share your microphone.` :
+    `${call.topic}. Allow access to your ${call.mode === 'video' ? 'camera and microphone' : 'microphone'} to request a call.`;
+  confirmCall.textContent = volunteering ? 'Answer call' : `Start ${call.mode} call`;
+  confirmCall.disabled = false;
+  confirmCall.hidden = false;
+  modeButton.hidden = volunteering;
+  modeButton.disabled = false;
+  modeButton.textContent = call.mode === 'video' ? 'Use audio only' : 'Use video';
+  playAudio.hidden = true;
+  muteButton.hidden = true;
+  muteButton.setAttribute('aria-pressed', 'false');
+  endCall.hidden = true;
+  callMedia.hidden = true;
+  callDialog.showModal();
+  confirmCall.focus();
+}
+
+for (const control of document.querySelectorAll('[data-request]')) {
+  control.addEventListener('click', () => showCall({
+    role: 'caller', mode: control.dataset.mode || 'video', topic: control.dataset.topic || 'Visual assistance',
+  }, control));
+}
+
+function releaseMedia(call) {
+  call?.stream?.getTracks().forEach((track) => track.stop());
+  call?.peer?.close();
+  localVideo.srcObject = null;
+  remoteVideo.srcObject = null;
+  callMedia.hidden = true;
+}
+
+function saveHistory(call) {
+  if (!call.connected || call.recorded) return;
+  call.recorded = true;
+  saveSetting('nayana-history', [{ topic: call.topic, mode: call.mode, date: new Date().toISOString() }, ...historyItems()].slice(0, 30));
+  if (location.hash === '#history') renderHistory();
+}
+
+function finishCall(message, title = 'Call ended') {
+  const call = activeCall;
+  activeCall = null;
+  if (call) saveHistory(call);
+  releaseMedia(call);
+  callHeading.textContent = title;
+  callDescription.textContent = message;
+  muteButton.hidden = true;
+  modeButton.hidden = true;
+  playAudio.hidden = true;
+  endCall.hidden = true;
+  confirmCall.hidden = false;
+  confirmCall.disabled = false;
+  confirmCall.textContent = 'Done';
+  confirmCall.focus();
+}
+
+function closeCall() {
+  const call = activeCall;
+  activeCall = null;
+  if (call) {
+    saveHistory(call);
+    releaseMedia(call);
+    if (call.id) void api('end', { callId: call.id }).catch(() => {});
+  }
+  callDialog.close();
+  if (callTrigger?.isConnected && !callTrigger.disabled) callTrigger.focus();
+  else if (!byId('page-volunteer').hidden) volunteerToggle.focus();
+}
+
+byId('close-call').addEventListener('click', closeCall);
+endCall.addEventListener('click', closeCall);
+callDialog.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  closeCall();
+});
+muteButton.addEventListener('click', () => {
+  const muted = muteButton.getAttribute('aria-pressed') === 'true';
+  activeCall?.stream?.getAudioTracks().forEach((track) => { track.enabled = muted; });
+  muteButton.setAttribute('aria-pressed', String(!muted));
+});
+
+modeButton.addEventListener('click', () => {
+  const call = activeCall;
+  if (!call || call.id || confirmCall.disabled) return;
+  call.mode = call.mode === 'video' ? 'audio' : 'video';
+  callDescription.textContent = `${call.topic}. Allow access to your ${call.mode === 'video' ? 'camera and microphone' : 'microphone'} to request a call.`;
+  confirmCall.textContent = `Start ${call.mode} call`;
+  modeButton.textContent = call.mode === 'video' ? 'Use audio only' : 'Use video';
+});
+
+playAudio.addEventListener('click', async () => {
+  try {
+    await remoteVideo.play();
+    playAudio.hidden = true;
+    endCall.focus();
+  } catch {
+    setText(callDescription, 'Couldn’t play call audio. Try the Play call audio button again.');
+  }
+});
+
+confirmCall.addEventListener('click', async () => {
+  const call = activeCall;
+  if (!call) {
+    closeCall();
+    return;
+  }
+  confirmCall.disabled = true;
+  modeButton.disabled = true;
+  callDescription.textContent = 'Waiting for media permission…';
+  try {
+    const unavailable = callingUnavailable();
+    if (unavailable) throw new Error(unavailable);
+    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+      throw new Error('Open Nayana on localhost or over HTTPS in a browser that supports calls.');
+    }
+    const video = call.role === 'caller' && call.mode === 'video';
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: { ideal: 'environment' } } : false });
+    if (activeCall !== call) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
+    call.stream = stream;
+    const result = call.role === 'caller' ? await api('request', { mode: call.mode, topic: call.topic }) :
+      await api('accept', { callId: call.requestId });
+    if (activeCall !== call) {
+      void api('end', { callId: result.id }).catch(() => {});
+      return;
+    }
+    call.id = result.id;
+    confirmCall.hidden = true;
+    modeButton.hidden = true;
+    modeButton.disabled = false;
+    muteButton.hidden = false;
+    endCall.hidden = false;
+    endCall.textContent = call.role === 'caller' ? 'Cancel request' : 'End call';
+    callDescription.textContent = call.role === 'caller' ? 'Waiting for a volunteer to answer. You can cancel at any time.' : 'Connecting to the caller…';
+    endCall.focus();
+    if (video) localVideo.srcObject = stream;
+    localVideo.hidden = !video;
+  } catch (error) {
+    if (activeCall !== call) return;
+    releaseMedia(call);
+    const mediaErrors = {
+      NotAllowedError: 'Media access was blocked. Allow access in your browser and try again.',
+      NotFoundError: `No ${call.role === 'caller' && call.mode === 'video' ? 'camera or microphone' : 'microphone'} was found. Connect a device and try again.`,
+      NotReadableError: 'The microphone or camera is unavailable. Close other apps using it and try again.',
+    };
+    callDescription.textContent = mediaErrors[error.name] || (error instanceof TypeError ? 'Couldn’t connect to Nayana. Try again.' : error.message);
+    confirmCall.disabled = false;
+    modeButton.disabled = false;
+    confirmCall.focus();
+  }
+});
+
+function signal(call, kind, value) {
+  return api('signal', { callId: call.id, signal: { kind, value } });
+}
+
+function connectionFailed(call) {
+  if (activeCall !== call) return;
+  void api('end', { callId: call.id }).catch(() => {});
+  finishCall('The call couldn’t connect. Start a new call to try again.');
+}
+
+async function startPeer(call) {
+  const peer = new RTCPeerConnection({ iceServers: session.iceServers });
+  call.peer = peer;
+  const outgoing = [];
+  let descriptionSent = false;
+  const sendCandidate = (candidate) => void signal(call, 'candidate', candidate).catch(() => connectionFailed(call));
+  call.sendDescription = async () => {
+    await signal(call, 'description', peer.localDescription.toJSON());
+    descriptionSent = true;
+    outgoing.splice(0).forEach(sendCandidate);
+  };
+  peer.onicecandidate = ({ candidate }) => {
+    if (!candidate || activeCall !== call) return;
+    if (descriptionSent) sendCandidate(candidate.toJSON());
+    else outgoing.push(candidate.toJSON());
+  };
+  peer.ontrack = ({ streams }) => {
+    remoteVideo.srcObject = streams[0];
+    remoteVideo.play().catch(() => {
+      if (activeCall !== call) return;
+      playAudio.hidden = false;
+      setText(notification, 'Select Play call audio to hear the other participant.');
+    });
+  };
+  peer.onconnectionstatechange = () => {
+    if (activeCall !== call) return;
+    if (peer.connectionState === 'failed') connectionFailed(call);
+    if (peer.connectionState === 'disconnected') setText(callDescription, 'Call connection interrupted. Reconnecting…');
+    if (peer.connectionState === 'connected') {
+      call.connected = true;
+      setText(callDescription, call.role === 'caller' ? 'You’re connected to a volunteer.' : 'You’re connected to the caller.');
+      endCall.textContent = 'End call';
+      if (call.mode === 'video') callMedia.hidden = false;
+    }
+  };
+  call.stream.getTracks().forEach((track) => peer.addTrack(track, call.stream));
+  if (call.role === 'caller') {
+    await peer.setLocalDescription(await peer.createOffer());
+    await call.sendDescription();
+  }
+  setTimeout(() => {
+    if (!call.connected) connectionFailed(call);
+  }, 25000);
+}
+
+async function applySignals(call, signals) {
+  for (const { id, kind, value } of signals) {
+    if (activeCall !== call) return;
+    const peer = call.peer;
+    if (kind === 'description') {
+      await peer.setRemoteDescription(value);
+      for (const candidate of call.candidates.splice(0)) await peer.addIceCandidate(candidate);
+      if (value.type === 'offer') {
+        await peer.setLocalDescription(await peer.createAnswer());
+        await call.sendDescription();
+      }
+    } else if (peer.remoteDescription) await peer.addIceCandidate(value);
+    else call.candidates.push(value);
+    call.ack = id;
+  }
+}
+
+async function poll() {
+  const call = activeCall;
+  try {
+    if (!navigator.onLine) return;
+    const state = await api('poll', { callId: call?.id, ack: call?.ack });
+    renderAvailability(state.available);
+    if (!changingAvailability) {
+      online = state.online;
+      renderVolunteer(state.incoming);
+    }
+    if (call?.id && activeCall === call) {
+      if (!state.call || state.call.status === 'ended') {
+        const message = state.call?.reason === 'timeout' ? 'No volunteer answered in time. You can start another call.' :
+          state.call?.reason === 'disconnected' ? 'The other participant disconnected.' : 'The other participant ended the call.';
+        finishCall(message);
+      } else if (state.call.status === 'matched') {
+        try {
+          if (!call.peer) {
+            setText(callDescription, 'Connecting your call…');
+            endCall.textContent = 'End call';
+            await startPeer(call);
+          }
+          await applySignals(call, state.call.signals);
+        } catch {
+          connectionFailed(call);
+        }
+      }
+    }
+  } catch {
+    renderAvailability(null);
+  } finally {
+    setTimeout(poll, activeCall?.id || online ? 900 : 2600);
+  }
+}
+
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) return;
+  if (activeCall) saveHistory(activeCall);
+  if (session) navigator.sendBeacon('./api/leave', new Blob([JSON.stringify({ token: session.token })], { type: 'application/json' }));
+});
+
+route();
+updateConnectionNote();
+if (!preview) void poll();

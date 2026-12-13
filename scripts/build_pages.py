@@ -1,0 +1,41 @@
+"""Build a static, installable Nayana preview for GitHub Pages."""
+
+from argparse import ArgumentParser
+from hashlib import sha256
+from pathlib import Path
+from shutil import copyfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+ASSETS = (
+    "app.js", "styles.css", "volunteer.png", "manifest.webmanifest",
+    "icon-192.png", "icon-512.png", "icon-maskable-512.png",
+)
+
+
+def build(output):
+    output.mkdir(parents=True, exist_ok=True)
+    for asset in ASSETS:
+        copyfile(ROOT / asset, output / asset)
+
+    local_mode = '<meta name="nayana-mode" content="local">'
+    index = (ROOT / "index.html").read_text(encoding="utf-8")
+    if index.count(local_mode) != 1:
+        raise ValueError("Expected one local app mode in index.html")
+    index = index.replace(local_mode, '<meta name="nayana-mode" content="preview">')
+    (output / "index.html").write_text(index, encoding="utf-8")
+
+    worker = (ROOT / "sw.js").read_text(encoding="utf-8")
+    version = sha256(worker.encode())
+    for name in ("index.html", *ASSETS):
+        version.update((output / name).read_bytes())
+    marker = "${cachePrefix}v1"
+    if worker.count(marker) != 1:
+        raise ValueError("Expected one cache version in sw.js")
+    (output / "sw.js").write_text(worker.replace(marker, "${cachePrefix}" + version.hexdigest()[:16]), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path)
+    build(parser.parse_args().output)

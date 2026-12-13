@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111c36">
+  <meta name="nayana-mode" content="local">
+  <title>Nayana — Visual assistance</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="eye" viewBox="0 0 24 24"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+    <symbol id="home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21v-7h6v7"/></symbol>
+    <symbol id="history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 1 2.8 6.5M3 5v7h7m2-5v5l3 2"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M20.8 5.7a5.3 5.3 0 0 0-7.5 0L12 7l-1.3-1.3a5.3 5.3 0 1 0-7.5 7.5L12 22l8.8-8.8a5.3 5.3 0 0 0 0-7.5Z"/></symbol>
+    <symbol id="access" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="7" r="1"/><path d="m7 10 5 1 5-1m-5 1v3m0 0-2.5 3.5M12 14l2.5 3.5"/></symbol>
+    <symbol id="video" viewBox="0 0 24 24"><rect x="2.5" y="5.5" width="13" height="13" rx="2"/><path d="m15.5 10 5-3v10l-5-3"/></symbol>
+    <symbol id="phone" viewBox="0 0 24 24"><path d="M7 3H4a1 1 0 0 0-1 1 17 17 0 0 0 17 17 1 1 0 0 0 1-1v-3l-5-2-2 2a13 13 0 0 1-7-7l2-2-2-5Z"/></symbol>
+    <symbol id="users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/><circle cx="9" cy="7" r="4"/></symbol>
+    <symbol id="text" viewBox="0 0 24 24"><path d="M4 7V4h3m10 0h3v3m0 10v3h-3M7 20H4v-3m4-8h8m-4 0v7m-2 0h4"/></symbol>
+    <symbol id="box" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Zm-8 4.5 8 4.5 8-4.5M12 12v9m-4-15.75 8 4.5"/></symbol>
+    <symbol id="compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/></symbol>
+    <symbol id="dots" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+    <symbol id="shield" viewBox="0 0 24 24"><path d="m12 22 1-.5c5-2.7 7-5 7-10v-6l-8-3-8 3v6c0 5 2 7.3 7 10l1 .5Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="mic" viewBox="0 0 24 24"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3m-3 0h6"/></symbol>
+    <symbol id="install" viewBox="0 0 24 24"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></symbol>
+  </svg>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="#home" aria-label="Nayana home"><span class="brand-mark"><svg><use href="#eye"/></svg></span><span>Nayana</span></a>
+      <nav aria-label="Main navigation">
+        <p class="nav-caption">Workspace</p>
+        <a class="nav-link" href="#home" data-page="home" aria-current="page"><svg><use href="#home"/></svg> Get assistance</a>
+        <a class="nav-link" href="#history" data-page="history"><svg><use href="#history"/></svg> Call history</a>
+        <a class="nav-link" href="#volunteer" data-page="volunteer"><svg><use href="#heart"/></svg> Volunteer mode</a>
+      </nav>
+    </aside>
+    <div class="workspace">
+      <header class="topbar">
+        <span class="top-title" id="page-label" aria-hidden="true">Get assistance</span>
+        <div class="top-actions"><a href="#volunteer" class="button incoming-link" id="incoming-link" hidden><svg><use href="#phone"/></svg><span>Incoming call</span></a><button type="button" class="button access-button" id="install-app" hidden><svg><use href="#install"/></svg><span>Install app</span></button><button type="button" class="button access-button" data-access><svg><use href="#access"/></svg><span>Accessibility</span></button></div>
+      </header>
+      <main id="main" tabindex="-1">
+        <div class="connection-note" id="connection-note" role="status"></div>
+        <section id="page-home" aria-labelledby="home-heading">
+          <div class="intro"><h1 id="home-heading">Get visual assistance</h1><p>Connect with a sighted volunteer for help with everyday tasks.</p></div>
+          <div class="dashboard">
+            <div class="dashboard-main">
+              <section class="hero" aria-labelledby="hero-heading">
+                <div class="hero-art" aria-hidden="true"><span class="orbit orbit-one"></span><span class="orbit orbit-two"></span><span class="orbit orbit-three"></span><span class="art-spark">✦</span><span class="art-video"><svg><use href="#video"/></svg></span><img src="./volunteer.png" alt="" id="hero-image"></div>
+                <div class="hero-content">
+                  <h2 id="hero-heading">A helping hand,<br>one call away.</h2>
+                  <p>Show a volunteer what you’re looking at, or talk it through together.</p>
+                  <button type="button" class="button hero-button" data-request><svg><use href="#video"/></svg> Call a volunteer <svg class="button-arrow"><use href="#arrow"/></svg></button>
+                  <button type="button" class="text-button audio-link" data-request data-mode="audio"><svg><use href="#phone"/></svg> Start an audio-only call</button>
+                </div>
+              </section>
+              <section class="topics" aria-labelledby="topics-heading">
+                <h2 id="topics-heading">What do you need help with?</h2>
+                <p>Choose a task to let your volunteer know what you need.</p>
+                <div class="topic-grid">
+                  <button class="topic-card" data-request data-topic="Read text"><span class="tile-icon tile-blue"><svg><use href="#text"/></svg></span><strong>Read text</strong><span>Labels, mail, menus</span></button>
+                  <button class="topic-card" data-request data-topic="Identify an item"><span class="tile-icon tile-purple"><svg><use href="#box"/></svg></span><strong>Identify an item</strong><span>Objects, colors, products</span></button>
+                  <button class="topic-card" data-request data-topic="Describe surroundings"><span class="tile-icon tile-green"><svg><use href="#compass"/></svg></span><strong>Describe surroundings</strong><span>Rooms, signs, landmarks</span></button>
+                  <button class="topic-card" data-request data-topic="Something else"><span class="tile-icon tile-orange"><svg><use href="#dots"/></svg></span><strong>Something else</strong><span>Other visual tasks</span></button>
+                </div>
+              </section>
+            </div>
+            <div class="dashboard-aside">
+              <section class="panel availability" aria-labelledby="availability-heading">
+                <div class="panel-top"><span class="tile-icon tile-green"><svg><use href="#users"/></svg></span><span class="availability-chip" id="availability-chip"><span></span><span id="availability-badge">Connecting</span></span></div>
+                <h2 id="availability-heading">Volunteer availability</h2>
+                <p id="availability-copy" role="status">Checking for available volunteers.</p>
+              </section>
+              <section class="panel how" aria-labelledby="how-heading">
+                <h2 id="how-heading">How it works</h2>
+                <ol class="steps">
+                  <li><span aria-hidden="true">1</span><div><strong>Request a call</strong><p>Choose video or audio.</p></div></li>
+                  <li><span aria-hidden="true">2</span><div><strong>Get connected</strong><p>An available volunteer answers.</p></div></li>
+                  <li><span aria-hidden="true">3</span><div><strong>Ask for help</strong><p>Show or describe what you need.</p></div></li>
+                </ol>
+              </section>
+              <div class="privacy-note"><svg><use href="#shield"/></svg><p>Calls are private and aren’t recorded by Nayana.</p></div>
+            </div>
+          </div>
+        </section>
+        <section id="page-history" hidden aria-labelledby="history-heading">
+          <div class="intro"><h1 id="history-heading">Call history</h1><p>Review recent calls made from this browser.</p></div>
+          <div class="panel sub-panel" id="history-list"></div>
+        </section>
+        <section id="page-volunteer" hidden aria-labelledby="volunteer-heading">
+          <div class="intro"><h1 id="volunteer-heading">Volunteer mode</h1><p>Make yourself available to help someone with a visual task.</p></div>
+          <section class="panel sub-panel"><div class="volunteer-status"><span class="tile-icon tile-green"><svg><use href="#heart"/></svg></span><div><h2>Your availability</h2><p id="volunteer-status" role="status">You’re offline.</p></div></div><button class="button primary" id="volunteer-toggle" aria-pressed="false">Go online</button></section>
+          <section class="panel sub-panel requests" aria-labelledby="requests-heading"><h2 id="requests-heading">Incoming requests</h2><div id="incoming" aria-live="polite"><p>Go online to see incoming calls.</p></div></section>
+        </section>
+      </main>
+    </div>
+  </div>
+  <dialog id="install-dialog" aria-labelledby="install-heading">
+    <div class="dialog-head"><h2 id="install-heading">Install Nayana</h2><button class="icon-button" data-close aria-label="Close installation instructions"><svg><use href="#close"/></svg></button></div>
+    <p>On iPhone or iPad, open this page in Safari, choose Share, then Add to Home Screen. On Android or desktop, look for Install app or Add to Home screen in your browser menu.</p>
+    <p class="dialog-note" id="install-note">An internet connection is required for live calls.</p>
+    <button type="button" class="button primary" data-close>Done</button>
+  </dialog>
+  <dialog id="access-dialog" aria-labelledby="access-heading">
+    <div class="dialog-head"><h2 id="access-heading">Accessibility settings</h2><button class="icon-button" data-close aria-label="Close settings"><svg><use href="#close"/></svg></button></div>
+    <label class="setting"><span><strong>Larger text</strong><span>Increase text size across the app.</span></span><input type="checkbox" id="large-text"></label>
+    <label class="setting"><span><strong>High contrast</strong><span>Increase contrast for text and controls.</span></span><input type="checkbox" id="high-contrast"></label>
+    <button type="button" class="button primary" data-close>Done</button>
+  </dialog>
+  <dialog id="call-dialog" aria-labelledby="call-heading" aria-describedby="call-description">
+    <div class="dialog-head"><h2 id="call-heading">Call a volunteer</h2><button class="icon-button" id="close-call" aria-label="Close call window"><svg><use href="#close"/></svg></button></div>
+    <p id="call-description" role="status" aria-atomic="true"></p>
+    <div id="call-media" hidden><video id="remote-video" autoplay playsinline aria-label="Incoming call media"></video><video id="local-video" muted autoplay playsinline aria-label="Your camera preview"></video></div>
+    <div class="call-actions"><button class="button primary" id="confirm-call">Start video call</button><button class="button secondary" id="switch-mode" hidden>Use audio only</button><button class="button primary" id="play-audio" hidden>Play call audio</button><button class="button secondary" id="toggle-mic" aria-pressed="false" hidden><svg><use href="#mic"/></svg>Mute microphone</button><button class="button danger" id="end-call" hidden>Cancel request</button></div>
+  </dialog>
+  <div class="sr-only" id="notification" role="status" aria-live="polite"></div>
+</body>
+</html>
