@@ -3,6 +3,7 @@
 import argparse
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,8 @@ from threading import Lock
 from time import monotonic
 from urllib.parse import urlsplit
 
+from volunteers import VolunteerDirectory, VolunteerError
+
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {
@@ -18,6 +21,7 @@ ASSETS = {
     "/index.html": ("index.html", "text/html; charset=utf-8"),
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/volunteer-portal.js": ("volunteer-portal.js", "text/javascript; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon-192.png": ("icon-192.png", "image/png"),
@@ -30,6 +34,9 @@ ICE_SERVERS = json.loads(os.environ.get("NAYANA_ICE_SERVERS", '[{"urls":"stun:st
 CLIENT_TIMEOUT = 35
 REQUEST_TIMEOUT = 180
 END_TTL = 90
+CALL_ACTIONS = {"session", "poll", "availability", "request", "accept", "signal", "end", "leave"}
+VOLUNTEER_ACTIONS = {"status", "send-code", "confirm-phone", "identity", "refresh-identity", "sign-out"}
+ADMIN_ACTIONS = {"status", "sign-in", "sign-out", "queue", "decision"}
 
 
 class APIError(Exception):
@@ -65,7 +72,24 @@ class Calls:
         return any(token in call["members"] and call["status"] != "ended" for call in self.calls.values())
 
     def available(self, token):
-        return self.clients[token]["online"] and not self.busy(token)
+        client = self.clients[token]
+        if not client["online"] or self.busy(token):
+            return False
+        return not any(other != token and member["volunteer"] == client["volunteer"] and self.busy(other)
+                       for other, member in self.clients.items())
+
+    def deactivate(self, token, now):
+        self.clients[token]["online"] = False
+        for call in self.calls.values():
+            if call["status"] == "matched" and call["members"][1] == token:
+                self.end(call, "volunteer_unavailable", now)
+
+    def revoke(self, volunteer_id):
+        with self.lock:
+            now = monotonic()
+            for token, client in self.clients.items():
+                if client["volunteer"] == volunteer_id:
+                    self.deactivate(token, now)
 
     def snapshot(self, token, call_id, ack):
         incoming = []
@@ -90,13 +114,13 @@ class Calls:
     def summary(call):
         return {key: call[key] for key in ("id", "mode", "topic", "status")}
 
-    def handle(self, action, data):
+    def handle(self, action, data, approved_volunteer=lambda: None):
         with self.lock:
             now = monotonic()
             self.expire(now)
             if action == "session":
                 token = secrets.token_urlsafe(24)
-                self.clients[token] = {"online": False, "seen": now}
+                self.clients[token] = {"online": False, "seen": now, "volunteer": None}
                 return {"token": token, "iceServers": ICE_SERVERS}
 
             token = data.get("token")
@@ -104,13 +128,26 @@ class Calls:
             if client is None:
                 raise APIError(HTTPStatus.UNAUTHORIZED, "Your session expired.")
             client["seen"] = now
+            going_online = action == "availability" and data.get("online") is True
+            volunteer = approved_volunteer() if client["volunteer"] or going_online else None
+            access_revoked = client["volunteer"] is not None and client["volunteer"] != volunteer
+            if access_revoked:
+                self.deactivate(token, now)
+                client["volunteer"] = None
             call_id = data.get("callId")
             if call_id is not None and not isinstance(call_id, str):
                 raise APIError(HTTPStatus.BAD_REQUEST, "Invalid call ID.")
             if action == "poll":
-                return self.snapshot(token, call_id, data.get("ack"))
+                return {**self.snapshot(token, call_id, data.get("ack")), "volunteerAccessRevoked": access_revoked}
             if action == "availability":
-                client["online"] = data.get("online") is True
+                if going_online and not volunteer:
+                    raise APIError(HTTPStatus.FORBIDDEN, "Only approved volunteers can go online.")
+                if going_online:
+                    for other, member in self.clients.items():
+                        if other != token and member["volunteer"] == volunteer:
+                            member["online"] = False
+                    client["volunteer"] = volunteer
+                client["online"] = going_online
                 return self.snapshot(token, call_id, 0)
             if action == "leave":
                 del self.clients[token]
@@ -160,8 +197,9 @@ class Calls:
 
 class Handler(BaseHTTPRequestHandler):
     calls = Calls()
+    volunteers = None
 
-    def respond(self, status, content_type, data):
+    def respond(self, status, content_type, data, cookie=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
@@ -169,6 +207,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         try:
             self.wfile.write(data)
@@ -184,26 +224,88 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        cookie = None
         try:
             action = path.removeprefix("/api/")
-            if not path.startswith("/api/") or action not in {"session", "poll", "availability", "request", "accept", "signal", "end", "leave"}:
+            if not path.startswith("/api/"):
                 raise APIError(HTTPStatus.NOT_FOUND, "Action not found.")
-            if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
-                raise APIError(HTTPStatus.FORBIDDEN, "Requests must come from this app.")
             if self.headers.get_content_type() != "application/json":
                 raise APIError(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, "Send a JSON request.")
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size <= 65536:
                 raise APIError(HTTPStatus.BAD_REQUEST, "Invalid request size.")
-            data = json.loads(self.rfile.read(size))
-            if not isinstance(data, dict):
-                raise ValueError
-            response, status = self.calls.handle(action, data), HTTPStatus.OK
-        except APIError as error:
+            body = self.rfile.read(size)
+            if action == "stripe-webhook":
+                if not self.volunteers:
+                    raise APIError(HTTPStatus.SERVICE_UNAVAILABLE, "Volunteer verification is unavailable.")
+                self.volunteers.webhook(body, self.headers.get("Stripe-Signature"))
+                response = {}
+            else:
+                if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                    raise APIError(HTTPStatus.FORBIDDEN, "Requests must come from this app.")
+                data = json.loads(body)
+                if not isinstance(data, dict):
+                    raise ValueError
+                cookies = self.headers.get("Cookie")
+                if action in CALL_ACTIONS:
+                    response = self.calls.handle(action, data, lambda: self.volunteers.approved(cookies) if self.volunteers else None)
+                else:
+                    response, cookie = self.volunteer_action(action, data, cookies)
+            status = HTTPStatus.OK
+        except (APIError, VolunteerError) as error:
             response, status = {"error": str(error)}, error.status
         except (ValueError, UnicodeDecodeError):
             response, status = {"error": "Invalid request."}, HTTPStatus.BAD_REQUEST
-        self.respond(status, "application/json; charset=utf-8", json.dumps(response).encode())
+        self.respond(status, "application/json; charset=utf-8", json.dumps(response).encode(), cookie)
+
+    def volunteer_action(self, action, data, cookies):
+        area, _, operation = action.partition("/")
+        if not ((area == "volunteer" and operation in VOLUNTEER_ACTIONS) or (area == "admin" and operation in ADMIN_ACTIONS)):
+            raise APIError(HTTPStatus.NOT_FOUND, "Action not found.")
+        directory = self.volunteers
+        if not directory:
+            if operation == "status":
+                return {"configured": False}, None
+            raise APIError(HTTPStatus.SERVICE_UNAVAILABLE, "Volunteer verification has not been set up.")
+        if self.headers.get("Origin") != directory.origin:
+            raise APIError(HTTPStatus.FORBIDDEN, "Open Nayana on its configured address to continue.")
+        if area == "volunteer":
+            if operation == "status":
+                return directory.status(directory.volunteer(cookies)), None
+            if operation == "send-code":
+                return directory.send_code(data, self.request_address()), None
+            if operation == "confirm-phone":
+                return directory.confirm_phone(data)
+            if operation == "sign-out":
+                applicant = directory.volunteer(cookies)
+                cookie = directory.logout(cookies, directory.VOLUNTEER_COOKIE)
+                if applicant:
+                    self.calls.revoke(applicant["id"])
+                return directory.status(None), cookie
+            return directory.identity(cookies, operation == "identity"), None
+
+        if operation == "status":
+            return {"configured": True, "signedIn": directory.session(cookies, directory.ADMIN_COOKIE) == "admin"}, None
+        if operation == "sign-in":
+            return {"signedIn": True}, directory.admin_login(data, self.request_address())
+        if operation == "sign-out":
+            return {"signedIn": False}, directory.logout(cookies, directory.ADMIN_COOKIE)
+        directory.require_admin(cookies)
+        if operation == "queue":
+            return {"applications": directory.review_queue()}, None
+        volunteer_id, status = directory.decide(data)
+        if status == "suspended":
+            self.calls.revoke(volunteer_id)
+        return {"status": status}, None
+
+    def request_address(self):
+        peer = ip_address(self.client_address[0])
+        if peer.is_loopback and os.environ.get("NAYANA_TRUST_PROXY") == "1":
+            try:
+                return str(ip_address(self.headers.get("X-Real-IP", "")))
+            except ValueError:
+                pass
+        return str(peer)
 
     def log_message(self, format, *args):
         if self.path != "/api/poll":
@@ -215,6 +317,7 @@ if __name__ == "__main__":
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     args = parser.parse_args()
+    Handler.volunteers = VolunteerDirectory.from_environment()
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         print(f"Nayana is running at http://{args.host}:{server.server_port}", flush=True)
         try:

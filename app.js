@@ -1,3 +1,5 @@
+import { createVolunteerPortal } from './volunteer-portal.js';
+
 const byId = (id) => document.getElementById(id);
 const accessDialog = byId('access-dialog');
 const callDialog = byId('call-dialog');
@@ -17,7 +19,7 @@ const notification = byId('notification');
 const installButton = byId('install-app');
 const installDialog = byId('install-dialog');
 const preview = document.querySelector('meta[name="nayana-mode"]').content === 'preview';
-const pages = { home: 'Get assistance', history: 'Call history', volunteer: 'Volunteer mode' };
+const pages = { home: 'Get assistance', history: 'Call history', volunteer: 'Volunteer mode', admin: 'Volunteer review' };
 
 let session;
 let sessionPromise;
@@ -27,6 +29,15 @@ let changingAvailability = false;
 let incomingKey;
 let callTrigger;
 let installPrompt;
+let volunteerApproved = false;
+
+const volunteerPortal = createVolunteerPortal(send, preview, (approved) => {
+  volunteerApproved = approved;
+  if (!approved) {
+    online = false;
+    renderVolunteer([]);
+  }
+});
 
 for (const icon of document.querySelectorAll('svg')) icon.setAttribute('aria-hidden', 'true');
 
@@ -62,6 +73,8 @@ function route(focus = false) {
   byId('page-label').textContent = pages[page];
   document.title = `Nayana — ${pages[page]}`;
   if (page === 'history') renderHistory();
+  if (page === 'volunteer') void volunteerPortal.refreshApplication();
+  if (page === 'admin') void volunteerPortal.refreshAdmin();
   if (focus) {
     const heading = byId(`page-${page}`).querySelector('h1');
     heading.tabIndex = -1;
@@ -163,7 +176,7 @@ async function send(action, data) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(action.includes('/') ? 30000 : 8000),
   });
   const result = await response.json();
   if (!response.ok) throw Object.assign(new Error(result.error), { status: response.status });
@@ -242,15 +255,16 @@ function renderVolunteer(requests) {
 }
 
 volunteerToggle.addEventListener('click', async () => {
-  if (callingUnavailable()) return;
+  if (callingUnavailable() || !volunteerApproved) return;
   changingAvailability = true;
   volunteerToggle.disabled = true;
   try {
     const state = await api('availability', { online: !online });
     online = state.online;
     renderVolunteer(state.incoming);
-  } catch {
+  } catch (error) {
     notification.textContent = 'Couldn’t update your availability. Try again.';
+    if (error.status === 403) void volunteerPortal.refreshApplication();
   } finally {
     changingAvailability = false;
     volunteerToggle.disabled = false;
@@ -502,6 +516,7 @@ async function poll() {
     if (!navigator.onLine) return;
     const state = await api('poll', { callId: call?.id, ack: call?.ack });
     renderAvailability(state.available);
+    if (state.volunteerAccessRevoked) void volunteerPortal.refreshApplication();
     if (!changingAvailability) {
       online = state.online;
       renderVolunteer(state.incoming);
@@ -509,7 +524,8 @@ async function poll() {
     if (call?.id && activeCall === call) {
       if (!state.call || state.call.status === 'ended') {
         const message = state.call?.reason === 'timeout' ? 'No volunteer answered in time. You can start another call.' :
-          state.call?.reason === 'disconnected' ? 'The other participant disconnected.' : 'The other participant ended the call.';
+          state.call?.reason === 'disconnected' ? 'The other participant disconnected.' :
+            state.call?.reason === 'volunteer_unavailable' ? 'The volunteer is no longer available.' : 'The other participant ended the call.';
         finishCall(message);
       } else if (state.call.status === 'matched') {
         try {

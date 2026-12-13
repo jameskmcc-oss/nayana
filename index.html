@@ -10,7 +10,7 @@
   <link rel="icon" href="./icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <link rel="stylesheet" href="./styles.css">
-  <script src="./app.js" defer></script>
+  <script src="./app.js" type="module"></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to main content</a>
@@ -97,9 +97,54 @@
           <div class="panel sub-panel" id="history-list"></div>
         </section>
         <section id="page-volunteer" hidden aria-labelledby="volunteer-heading">
-          <div class="intro"><h1 id="volunteer-heading">Volunteer mode</h1><p>Make yourself available to help someone with a visual task.</p></div>
-          <section class="panel sub-panel"><div class="volunteer-status"><span class="tile-icon tile-green"><svg><use href="#heart"/></svg></span><div><h2>Your availability</h2><p id="volunteer-status" role="status">You’re offline.</p></div></div><button class="button primary" id="volunteer-toggle" aria-pressed="false">Go online</button></section>
-          <section class="panel sub-panel requests" aria-labelledby="requests-heading"><h2 id="requests-heading">Incoming requests</h2><div id="incoming" aria-live="polite"><p>Go online to see incoming calls.</p></div></section>
+          <div class="intro"><h1 id="volunteer-heading">Volunteer mode</h1><p>Help someone with a visual task.</p></div>
+          <section class="panel sub-panel" aria-labelledby="application-heading">
+            <h2 id="application-heading" tabindex="-1">Volunteer application</h2>
+            <p id="application-status" role="status" aria-atomic="true">Checking application status…</p>
+            <div id="volunteer-entry" hidden>
+              <form id="volunteer-form" class="form-stack" method="post">
+                <div class="form-stack" id="registration-fields">
+                  <label>Full name as shown on your ID <input name="name" autocomplete="name" maxlength="150" required></label>
+                  <label>Address <textarea name="address" autocomplete="street-address" maxlength="500" rows="3" required></textarea></label>
+                </div>
+                <label>Phone number <input name="phone" type="tel" autocomplete="tel" maxlength="35" required aria-describedby="volunteer-phone-hint"></label>
+                <p class="field-hint" id="volunteer-phone-hint">Include the country code, for example +91 for India.</p>
+                <p class="field-hint" id="registration-disclosure">Nayana’s reviewers can see your application details. Twilio verifies your phone number and Stripe handles your identity document.</p>
+                <div class="form-actions"><button class="button primary" type="submit">Send text code</button><button class="button secondary" id="volunteer-mode-switch" type="button">Sign in instead</button></div>
+              </form>
+              <form id="phone-code-form" class="form-stack" method="post" hidden>
+                <label>Text message code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" required></label>
+                <div class="form-actions"><button class="button primary" type="submit">Verify code</button><button class="button secondary" id="verification-back" type="button">Back to phone number</button></div>
+              </form>
+            </div>
+            <div class="form-actions" id="identity-actions" hidden>
+              <button type="button" class="button primary" id="start-identity">Continue to Stripe Identity</button>
+              <button type="button" class="button secondary" id="refresh-identity">Refresh application status</button>
+            </div>
+            <div class="form-actions" id="volunteer-account-actions" hidden>
+              <button type="button" class="button secondary" id="refresh-application">Refresh application status</button>
+              <button type="button" class="button secondary" id="volunteer-sign-out">Sign out</button>
+            </div>
+          </section>
+          <div id="approved-volunteer-tools" hidden>
+            <section class="panel sub-panel"><div class="volunteer-status"><span class="tile-icon tile-green"><svg><use href="#heart"/></svg></span><div><h2>Your availability</h2><p id="volunteer-status" role="status">You’re offline.</p></div></div><button class="button primary" id="volunteer-toggle" aria-pressed="false">Go online</button></section>
+            <section class="panel sub-panel requests" aria-labelledby="requests-heading"><h2 id="requests-heading">Incoming requests</h2><div id="incoming" aria-live="polite"><p>Go online to see incoming calls.</p></div></section>
+          </div>
+        </section>
+        <section id="page-admin" hidden aria-labelledby="admin-heading">
+          <div class="intro"><h1 id="admin-heading">Volunteer review</h1><p>Review identity-verified applications and manage volunteer access.</p></div>
+          <section class="panel sub-panel" aria-labelledby="review-heading">
+            <h2 id="review-heading" tabindex="-1">Applications</h2>
+            <p id="review-status" role="status" aria-atomic="true">Checking reviewer access…</p>
+            <form id="admin-form" class="form-stack" method="post" hidden>
+              <label>Admin access key <input name="key" type="password" autocomplete="current-password" maxlength="2048" required></label>
+              <div class="form-actions"><button class="button primary" type="submit">Sign in</button></div>
+            </form>
+            <div id="admin-tools" hidden>
+              <div class="form-actions"><button type="button" class="button secondary" id="refresh-reviews">Refresh applications</button><button type="button" class="button secondary" id="admin-sign-out">Sign out</button></div>
+              <div id="review-queue"></div>
+            </div>
+          </section>
         </section>
       </main>
     </div>

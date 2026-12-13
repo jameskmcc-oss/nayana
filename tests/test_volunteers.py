@@ -1,0 +1,141 @@
+from hashlib import sha256
+import hmac
+from http.cookiejar import CookieJar
+from http.server import ThreadingHTTPServer
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Thread
+from time import time
+import unittest
+from urllib.error import HTTPError
+from urllib.request import HTTPCookieProcessor, Request, build_opener
+
+from cryptography.fernet import Fernet
+
+from server import Calls, Handler
+from volunteers import VerificationProviders, VolunteerDirectory
+
+
+class FakeProviders(VerificationProviders):
+    def __init__(self):
+        super().__init__("sk_test_sample", "webhook-test-secret", "VA_test", "SK_test", "test-secret")
+        self.sessions = {}
+
+    def send_code(self, phone):
+        return "VE_test"
+
+    def check_code(self, provider_id, code):
+        return provider_id == "VE_test" and code == "000000"
+
+    def begin_identity(self, volunteer_id, previous, return_url):
+        session_id = "vs_" + volunteer_id
+        self.sessions[session_id] = {
+            "id": session_id, "type": "document", "status": "requires_input", "livemode": False,
+            "metadata": {"volunteer_id": volunteer_id}, "url": "https://verify.stripe.com/start/test",
+        }
+        return self.sessions[session_id]
+
+    def identity(self, session_id):
+        return self.sessions[session_id]
+
+
+class QuietHandler(Handler):
+    def log_message(self, *args):
+        pass
+
+
+class VolunteerVerificationTest(unittest.TestCase):
+    admin_key = "local-test-admin-key-long-enough-to-start"
+
+    def setUp(self):
+        self.storage = TemporaryDirectory()
+        self.addCleanup(self.storage.cleanup)
+        self.db = Path(self.storage.name) / "volunteers.sqlite3"
+        self.providers = FakeProviders()
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), QuietHandler)
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+        QuietHandler.calls = Calls()
+        QuietHandler.volunteers = VolunteerDirectory(self.db, Fernet.generate_key().decode(), self.admin_key,
+                                                   self.origin, self.providers)
+        worker = Thread(target=self.server.serve_forever, daemon=True)
+        worker.start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(worker.join)
+        self.addCleanup(self.server.shutdown)
+        self.anonymous = build_opener()
+        self.volunteer = build_opener(HTTPCookieProcessor(CookieJar()))
+        self.admin = build_opener(HTTPCookieProcessor(CookieJar()))
+
+    def post(self, browser, action, data=None, *, expected=200, **headers):
+        request = Request(f"{self.origin}/api/{action}", json.dumps(data or {}).encode(),
+                          {"Content-Type": "application/json", "Origin": self.origin, **headers})
+        try:
+            with browser.open(request, timeout=5) as response:
+                self.assertEqual(expected, response.status)
+                return json.load(response)
+        except HTTPError as response:
+            self.assertEqual(expected, response.code, response.read())
+
+    def register(self):
+        challenge = self.post(self.volunteer, "volunteer/send-code", {"phone number": "+12025550199"})["challenge"]
+        application = {"challenge": challenge, "code": "123456", "register": True,
+                       "name": "Test Volunteer", "address": "Example unit forty-two"}
+        self.post(self.volunteer, "volunteer/confirm-phone", application, expected=400)
+        application["code"] = "000000"
+        self.assertEqual("identity_pending", self.post(self.volunteer, "volunteer/confirm-phone", application)["status"])
+        self.post(self.anonymous, "volunteer/confirm-phone", application, expected=400)
+        self.assertNotIn(b"Example unit forty-two", self.db.read_bytes())
+        self.assertNotIn(b"+12025550199", self.db.read_bytes())
+
+    def verify_identity(self, first_name="Test"):
+        start = self.post(self.volunteer, "volunteer/identity")
+        self.assertEqual("https://verify.stripe.com/start/test", start["url"])
+        session_id, session = next(iter(self.providers.sessions.items()))
+        session.update(status="verified", verified_outputs={"first_name": first_name, "last_name": "Volunteer"})
+        event = {"type": "identity.verification_session.verified", "livemode": False, "data": {"object": {"id": session_id}}}
+        self.post(self.anonymous, "stripe-webhook", event, expected=400, **{"Stripe-Signature": "t=0,v1=wrong"})
+        timestamp = str(int(time()))
+        signature = hmac.new(self.providers.webhook_secret, timestamp.encode() + b"." + json.dumps(event).encode(), sha256).hexdigest()
+        header = {"Stripe-Signature": f"t={timestamp},v1={signature}"}
+        self.post(self.anonymous, "stripe-webhook", event, **header)
+        self.post(self.anonymous, "stripe-webhook", event, **header)
+        self.assertEqual("pending_review", self.post(self.volunteer, "volunteer/status")["status"])
+
+    def test_approval_is_required_and_suspension_ends_a_matched_call(self):
+        browser_token = self.post(self.volunteer, "session")["token"]
+        caller = self.post(self.anonymous, "session")["token"]
+        self.post(self.anonymous, "admin/queue", expected=401)
+        self.post(self.anonymous, "volunteer/status", expected=403, Origin="https://other.example")
+        self.post(self.volunteer, "availability", {"token": browser_token, "online": True}, expected=403)
+        self.register()
+        self.verify_identity()
+        self.post(self.volunteer, "availability", {"token": browser_token, "online": True}, expected=403)
+        self.post(self.admin, "admin/sign-in", {"access key": self.admin_key})
+        application = self.post(self.admin, "admin/queue")["applications"][0]
+        self.assertTrue(application["nameMatch"])
+        self.post(self.admin, "admin/decision", {"id": application["id"], "decision": "approve"})
+        self.post(self.anonymous, "availability", {"token": browser_token, "online": True}, expected=403)
+        self.post(self.volunteer, "availability", {"token": browser_token, "online": True})
+        call = self.post(self.anonymous, "request", {"token": caller, "topic": "Read text", "mode": "audio"})
+        request = {"token": browser_token, "callId": call["id"]}
+        self.assertEqual("matched", self.post(self.volunteer, "accept", request)["status"])
+        self.post(self.admin, "admin/decision", {"id": application["id"], "decision": "suspend"})
+        ended = self.post(self.anonymous, "poll", {"token": caller, "callId": call["id"]})
+        self.assertEqual("volunteer_unavailable", ended["call"]["reason"])
+        self.assertEqual(0, ended["available"])
+        self.post(self.volunteer, "availability", {"token": browser_token, "online": True}, expected=403)
+
+    def test_name_mismatch_requires_reviewer_acknowledgment(self):
+        self.register()
+        self.verify_identity(first_name="Different")
+        self.post(self.admin, "admin/sign-in", {"access key": self.admin_key})
+        application = self.post(self.admin, "admin/queue")["applications"][0]
+        self.assertFalse(application["nameMatch"])
+        decision = {"id": application["id"], "decision": "approve"}
+        self.post(self.admin, "admin/decision", decision, expected=409)
+        self.assertEqual("approved", self.post(self.admin, "admin/decision", {**decision, "nameReviewed": True})["status"])
+
+
+if __name__ == "__main__":
+    unittest.main()
