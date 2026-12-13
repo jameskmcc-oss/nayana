@@ -40,8 +40,8 @@ def normal_name(value):
 class VerificationProviders:
     def __init__(self, stripe_key, webhook_secret, twilio_service, twilio_key, twilio_secret):
         self.stripe_key = stripe_key
-        self.webhook_secret = webhook_secret.encode()
-        self.live = stripe_key.startswith(("sk_live_", "rk_live_"))
+        self.webhook_secret = webhook_secret.encode() if webhook_secret else None
+        self.live = bool(stripe_key and stripe_key.startswith(("sk_live_", "rk_live_")))
         self.twilio_url = "https://verify.twilio.com/v2/Services/" + quote(twilio_service, safe="")
         self.twilio_auth = "Basic " + b64encode(f"{twilio_key}:{twilio_secret}".encode()).decode()
 
@@ -84,6 +84,8 @@ class VerificationProviders:
         return self.request(url + "?expand%5B%5D=verified_outputs", f"Bearer {self.stripe_key}")
 
     def webhook(self, body, signature):
+        if not self.webhook_secret:
+            raise VolunteerError(HTTPStatus.SERVICE_UNAVAILABLE, "Legacy identity verification is unavailable.")
         values = {}
         for value in (signature or "").split(","):
             key, separator, part = value.partition("=")
@@ -113,8 +115,8 @@ class VolunteerDirectory:
     @classmethod
     def from_environment(cls):
         variables = (
-            "NAYANA_RECORD_KEY", "NAYANA_ADMIN_KEY", "NAYANA_PUBLIC_ORIGIN", "NAYANA_STRIPE_KEY",
-            "NAYANA_STRIPE_WEBHOOK_SECRET", "NAYANA_TWILIO_VERIFY_SERVICE", "NAYANA_TWILIO_KEY", "NAYANA_TWILIO_SECRET",
+            "NAYANA_RECORD_KEY", "NAYANA_ADMIN_KEY", "NAYANA_PUBLIC_ORIGIN",
+            "NAYANA_TWILIO_VERIFY_SERVICE", "NAYANA_TWILIO_KEY", "NAYANA_TWILIO_SECRET",
         )
         values = {key: os.environ.get(key) for key in variables}
         if not any(values.values()):
@@ -122,7 +124,11 @@ class VolunteerDirectory:
         missing = [key for key, value in values.items() if not value]
         if missing:
             raise ValueError("Volunteer verification requires " + ", ".join(missing))
-        providers = VerificationProviders(*(values[key] for key in variables[3:]))
+        stripe_key = os.environ.get("NAYANA_STRIPE_KEY")
+        webhook_secret = os.environ.get("NAYANA_STRIPE_WEBHOOK_SECRET")
+        if bool(stripe_key) != bool(webhook_secret):
+            raise ValueError("Legacy Stripe verification requires both its API key and webhook secret.")
+        providers = VerificationProviders(stripe_key, webhook_secret, *(values[key] for key in variables[3:]))
         return cls(
             os.environ.get("NAYANA_VOLUNTEER_DB", "volunteers.sqlite3"), values["NAYANA_RECORD_KEY"],
             values["NAYANA_ADMIN_KEY"], values["NAYANA_PUBLIC_ORIGIN"], providers,
@@ -135,8 +141,10 @@ class VolunteerDirectory:
         local = host.scheme == "http" and host.hostname in {"localhost", "127.0.0.1", "::1"}
         if not host.hostname or host.username or host.password or host.path or host.query or host.fragment:
             raise ValueError("NAYANA_PUBLIC_ORIGIN must be an origin without a path or trailing slash.")
-        if not local and (host.scheme != "https" or not providers.live):
-            raise ValueError("Public volunteer verification requires HTTPS and a live Stripe key.")
+        if not local and host.scheme != "https":
+            raise ValueError("Public phone verification requires HTTPS.")
+        if not local and providers.stripe_key and not providers.live:
+            raise ValueError("Public legacy Stripe verification requires a live Stripe key.")
         if len(admin_key) < 32:
             raise ValueError("NAYANA_ADMIN_KEY must contain at least 32 characters.")
         self.database = Path(database)
@@ -248,8 +256,13 @@ class VolunteerDirectory:
             if registering:
                 encrypted = self.encode({**profile, "phone": phone})
                 account_id = ("caller." if caller else "") + secrets.token_urlsafe(18)
-                db.execute(f"INSERT INTO {table} (id, phone_lookup, profile, created_at) VALUES (?, ?, ?, ?) "
-                           "ON CONFLICT(phone_lookup) DO NOTHING", (account_id, lookup, encrypted, now))
+                if caller:
+                    db.execute("INSERT INTO callers (id, phone_lookup, profile, created_at) VALUES (?, ?, ?, ?) "
+                               "ON CONFLICT(phone_lookup) DO NOTHING", (account_id, lookup, encrypted, now))
+                else:
+                    db.execute("INSERT INTO volunteers (id, phone_lookup, profile, created_at, status) "
+                               "VALUES (?, ?, ?, ?, 'approved') ON CONFLICT(phone_lookup) DO NOTHING",
+                               (account_id, lookup, encrypted, now))
             account = db.execute(f"SELECT * FROM {table} WHERE phone_lookup = ?", (lookup,)).fetchone()
             cookie = self.issue_cookie(db, cookie_name, account["id"], 86400) if account else None
         if not account:
@@ -322,10 +335,10 @@ class VolunteerDirectory:
         applicant = self.volunteer(cookie_header)
         return applicant["id"] if applicant and applicant["status"] == "approved" else None
 
-    @staticmethod
-    def status(applicant):
+    def status(self, applicant):
         return {"configured": True, "status": applicant["status"] if applicant else "signed_out",
-                "identityState": applicant["identity_state"] if applicant else None}
+                "identityState": applicant["identity_state"] if applicant else None,
+                "identityConfigured": bool(self.providers.stripe_key)}
 
     def check_applicant(self, cookie_header):
         applicant = self.volunteer(cookie_header)
@@ -337,6 +350,8 @@ class VolunteerDirectory:
         applicant = self.check_applicant(cookie_header)
         if applicant["status"] != "identity_pending":
             return self.status(applicant)
+        if not self.providers.stripe_key:
+            raise VolunteerError(HTTPStatus.SERVICE_UNAVAILABLE, "Legacy identity verification is unavailable.")
         self.limit(("identity", applicant["id"]), 12, 300)
         session_id = applicant["identity_id"]
         result = self.providers.identity(session_id) if session_id else None
@@ -424,8 +439,9 @@ class VolunteerDirectory:
         previous, following = transitions[decision]
         with self.db() as db:
             changed = db.execute("UPDATE volunteers SET status = ? WHERE id = ? AND status = ? "
-                                 "AND identity_state = 'verified' AND (? != 'approve' OR name_match = 1 OR ?)",
-                                 (following, volunteer_id, previous, decision, data.get("nameReviewed") is True)).rowcount
+                                 "AND (? = 'suspend' OR identity_state = 'verified') "
+                                 "AND (? != 'approve' OR name_match = 1 OR ?)",
+                                 (following, volunteer_id, previous, decision, decision, data.get("nameReviewed") is True)).rowcount
             if not changed:
                 raise VolunteerError(HTTPStatus.CONFLICT, "The application changed, or the applicant’s name still needs review.")
             db.execute("INSERT INTO decisions VALUES (?, ?, ?)", (volunteer_id, following, int(time())))

@@ -3,11 +3,13 @@ import hmac
 from http.cookiejar import CookieJar
 from http.server import ThreadingHTTPServer
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import Thread
 from time import time
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import HTTPCookieProcessor, Request, build_opener
 
@@ -77,16 +79,19 @@ class VolunteerVerificationTest(unittest.TestCase):
         except HTTPError as response:
             self.assertEqual(expected, response.code, response.read())
 
-    def register(self):
+    def register(self, *, legacy=False):
         challenge = self.post(self.volunteer, "volunteer/send-code", {"phone number": "+12025550199"})["challenge"]
         application = {"challenge": challenge, "code": "123456", "register": True,
                        "name": "Test Volunteer", "address": "Example unit forty-two"}
         self.post(self.volunteer, "volunteer/confirm-phone", application, expected=400)
         application["code"] = "000000"
-        self.assertEqual("identity_pending", self.post(self.volunteer, "volunteer/confirm-phone", application)["status"])
+        self.assertEqual("approved", self.post(self.volunteer, "volunteer/confirm-phone", application)["status"])
         self.post(self.anonymous, "volunteer/confirm-phone", application, expected=400)
         self.assertNotIn(b"Example unit forty-two", self.db.read_bytes())
         self.assertNotIn(b"+12025550199", self.db.read_bytes())
+        if legacy:
+            with QuietHandler.volunteers.db() as db:
+                db.execute("UPDATE volunteers SET status = 'identity_pending'")
 
     def verify_identity(self, first_name="Test"):
         start = self.post(self.volunteer, "volunteer/identity")
@@ -102,19 +107,16 @@ class VolunteerVerificationTest(unittest.TestCase):
         self.post(self.anonymous, "stripe-webhook", event, **header)
         self.assertEqual("pending_review", self.post(self.volunteer, "volunteer/status")["status"])
 
-    def test_approval_is_required_and_suspension_ends_a_matched_call(self):
+    def test_sms_enables_new_volunteer_access_and_suspension_ends_a_matched_call(self):
         browser_token = self.post(self.volunteer, "session")["token"]
         caller = self.post(self.anonymous, "session")["token"]
         self.post(self.anonymous, "admin/queue", expected=401)
         self.post(self.anonymous, "volunteer/status", expected=403, Origin="https://other.example")
         self.post(self.volunteer, "availability", {"token": browser_token, "online": True}, expected=403)
         self.register()
-        self.verify_identity()
-        self.post(self.volunteer, "availability", {"token": browser_token, "online": True}, expected=403)
         self.post(self.admin, "admin/sign-in", {"access key": self.admin_key})
         application = self.post(self.admin, "admin/queue")["applications"][0]
-        self.assertTrue(application["nameMatch"])
-        self.post(self.admin, "admin/decision", {"id": application["id"], "decision": "approve"})
+        self.assertIsNone(application["identityReference"])
         self.post(self.anonymous, "availability", {"token": browser_token, "online": True}, expected=403)
         self.post(self.volunteer, "availability", {"token": browser_token, "online": True})
         call = self.post(self.anonymous, "request", {"token": caller, "topic": "Read text", "mode": "audio"})
@@ -125,9 +127,15 @@ class VolunteerVerificationTest(unittest.TestCase):
         self.assertEqual("volunteer_unavailable", ended["call"]["reason"])
         self.assertEqual(0, ended["available"])
         self.post(self.volunteer, "availability", {"token": browser_token, "online": True}, expected=403)
+        self.post(self.volunteer, "volunteer/sign-out")
+        for data in ({"register": False}, {"register": True, "name": "Different Name", "address": "Different address"}):
+            challenge = self.post(self.volunteer, "volunteer/send-code", {"phone number": "+12025550199"})["challenge"]
+            result = self.post(self.volunteer, "volunteer/confirm-phone", {**data, "challenge": challenge, "code": "000000"})
+            self.assertEqual("suspended", result["status"])
+        self.post(self.volunteer, "availability", {"token": browser_token, "online": True}, expected=403)
 
     def test_name_mismatch_requires_reviewer_acknowledgment(self):
-        self.register()
+        self.register(legacy=True)
         self.verify_identity(first_name="Different")
         self.post(self.admin, "admin/sign-in", {"access key": self.admin_key})
         application = self.post(self.admin, "admin/queue")["applications"][0]
@@ -160,7 +168,31 @@ class VolunteerVerificationTest(unittest.TestCase):
         self.assertEqual("Test Caller", self.post(browser, "caller/confirm-phone", sign_in)["name"])
         self.register()
         self.assertEqual("Test Caller", self.post(browser, "caller/status")["name"])
-        self.assertEqual("identity_pending", self.post(browser, "volunteer/status")["status"])
+        self.assertEqual("approved", self.post(browser, "volunteer/status")["status"])
+
+    def test_legacy_decline_survives_registration_with_a_new_sms_code(self):
+        self.register(legacy=True)
+        self.verify_identity()
+        self.post(self.admin, "admin/sign-in", {"access key": self.admin_key})
+        application = self.post(self.admin, "admin/queue")["applications"][0]
+        self.post(self.admin, "admin/decision", {"id": application["id"], "decision": "reject"})
+        challenge = self.post(self.volunteer, "volunteer/send-code", {"phone number": "+12025550199"})["challenge"]
+        reregister = {"challenge": challenge, "code": "000000", "register": True, "name": "Test Volunteer", "address": "Example unit"}
+        self.assertEqual("rejected", self.post(self.volunteer, "volunteer/confirm-phone", reregister)["status"])
+
+    def test_public_phone_verification_can_be_configured_without_stripe(self):
+        with patch.dict(os.environ, {
+            "NAYANA_PUBLIC_ORIGIN": "https://nayana.example",
+            "NAYANA_VOLUNTEER_DB": str(self.db.with_name("sms-only.sqlite3")),
+            "NAYANA_RECORD_KEY": Fernet.generate_key().decode(),
+            "NAYANA_ADMIN_KEY": self.admin_key,
+            "NAYANA_TWILIO_VERIFY_SERVICE": "VA_test",
+            "NAYANA_TWILIO_KEY": "SK_test",
+            "NAYANA_TWILIO_SECRET": "test-secret",
+        }, clear=True):
+            directory = VolunteerDirectory.from_environment()
+        self.assertTrue(directory.secure_cookie)
+        self.assertFalse(directory.status(None)["identityConfigured"])
 
 
 if __name__ == "__main__":

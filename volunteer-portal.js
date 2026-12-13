@@ -1,7 +1,7 @@
 const statuses = {
   signed_out: 'Register to apply, or sign in to continue an application.',
   pending_review: 'Your identity was verified. An admin is reviewing your application.',
-  approved: 'Your application is approved. You can go online to answer calls.',
+  approved: 'You’re registered. Your mobile number is verified. Go online when you’re ready to answer calls.',
   rejected: 'Your application was declined.',
   suspended: 'Your volunteer access was suspended.',
 };
@@ -34,20 +34,24 @@ export function createVolunteerPortal(request, preview, onApproval) {
   }
 
   function renderApplication(result, focus = false) {
-    const { status, configured, identityState } = result;
+    const { status, configured, identityState, identityConfigured } = result;
     get('volunteer-entry').hidden = !configured || status !== 'signed_out';
-    get('identity-actions').hidden = status !== 'identity_pending';
+    get('identity-actions').hidden = status !== 'identity_pending' || !identityConfigured;
     get('start-identity').hidden = identityState === 'processing';
     get('volunteer-account-actions').hidden = !configured || status === 'signed_out';
     get('refresh-application').hidden = status !== 'pending_review';
     get('approved-volunteer-tools').hidden = status !== 'approved';
     onApproval(status === 'approved', status);
     if (!configured) {
-      applicationStatus.textContent = preview ? 'Volunteer registration requires the live Nayana service to verify your phone and identity.' :
+      applicationStatus.textContent = preview ? 'Volunteer registration requires the live Nayana service to send and verify the SMS code.' :
         'Volunteer registration is unavailable while verification is being set up.';
     } else if (status === 'identity_pending') {
-      applicationStatus.textContent = identityState === 'processing' ? 'Stripe is reviewing your identity. Check your status again shortly.' :
-        'Your phone is verified. Complete your identity check with Stripe to submit your application for review.';
+      if (!identityConfigured) {
+        applicationStatus.textContent = 'Mobile number verified. Contact Nayana support to finish your existing application.';
+      } else {
+        applicationStatus.textContent = identityState === 'processing' ? 'Stripe is reviewing your identity. Check your status again shortly.' :
+          'Mobile number verified. Continue to Stripe Identity to submit your existing application for review.';
+      }
     } else {
       applicationStatus.textContent = statuses[status];
     }
@@ -95,7 +99,7 @@ export function createVolunteerPortal(request, preview, onApproval) {
       const response = await request('volunteer/send-code', { 'phone number': fields.get('phone') });
       pendingChallenge = response.challenge;
       draft = registration;
-      applicationStatus.textContent = 'We sent a code by text message.';
+      applicationStatus.textContent = 'Enter the one-time code sent by SMS to verify your mobile number.';
       volunteerForm.hidden = true;
       codeForm.hidden = false;
       codeForm.elements.code.focus();
@@ -152,7 +156,7 @@ export function createVolunteerPortal(request, preview, onApproval) {
     const { applications } = await request('admin/queue', {});
     queue.replaceChildren();
     const labels = { pending_review: 'Awaiting review', approved: 'Approved', rejected: 'Declined', suspended: 'Suspended' };
-    if (!applications.length) queue.append(textElement('p', 'No identity-verified applications yet.'));
+    if (!applications.length) queue.append(textElement('p', 'No volunteer registrations yet.'));
     for (const application of applications) {
       const card = document.createElement('article');
       card.className = 'review-card';
@@ -161,7 +165,9 @@ export function createVolunteerPortal(request, preview, onApproval) {
       for (const [label, detail] of [
         ['Phone verified by SMS', application.phone], ['Applicant-provided address', application.address],
         ['Stripe verification reference', application.identityReference],
-      ]) details.append(textElement('dt', label), textElement('dd', detail));
+      ]) {
+        if (detail) details.append(textElement('dt', label), textElement('dd', detail));
+      }
       card.append(details);
       if (application.status === 'pending_review' || application.status === 'approved') {
         const actions = document.createElement('div');

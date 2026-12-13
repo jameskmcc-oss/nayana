@@ -97,14 +97,14 @@
                   <label>Full name as shown on your ID <input name="name" autocomplete="name" maxlength="150" required></label>
                   <label>Address <textarea name="address" autocomplete="street-address" maxlength="500" rows="3" required></textarea></label>
                 </div>
-                <label>Phone number <input name="phone" type="tel" autocomplete="tel" maxlength="35" required aria-describedby="volunteer-phone-hint"></label>
-                <p class="field-hint" id="volunteer-phone-hint">Include the country code, for example +91 for India.</p>
-                <p class="field-hint" id="registration-disclosure">Nayana’s reviewers can see your application details. Twilio verifies your phone number and Stripe handles your identity document.</p>
+                <label>Mobile number <input name="phone" type="tel" autocomplete="tel" maxlength="35" required aria-describedby="volunteer-phone-hint"></label>
+                <p class="field-hint" id="volunteer-phone-hint">Use a number that can receive SMS. Include the country code, for example +91 for India.</p>
+                <p class="field-hint" id="registration-disclosure">Nayana’s administrators can see your registration details. Verify your mobile number by SMS to finish registering.</p>
                 <div class="form-actions"><button class="button primary" type="submit">Send text code</button><button class="button secondary" id="volunteer-mode-switch" type="button">Sign in instead</button></div>
               </form>
               <form id="phone-code-form" class="form-stack" method="post" hidden>
                 <label>Text message code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" required></label>
-                <div class="form-actions"><button class="button primary" type="submit">Verify code</button><button class="button secondary" id="verification-back" type="button">Back to phone number</button></div>
+                <div class="form-actions"><button class="button primary" type="submit">Verify mobile number</button><button class="button secondary" id="verification-back" type="button">Back to mobile number</button></div>
               </form>
             </div>
             <div class="form-actions" id="identity-actions" hidden>
@@ -122,7 +122,7 @@
           </div>
         </section>
         <section id="page-admin" hidden aria-labelledby="admin-heading">
-          <div class="intro"><h1 id="admin-heading">Volunteer review</h1><p>Review identity-verified applications and manage volunteer access.</p></div>
+          <div class="intro"><h1 id="admin-heading">Volunteer review</h1><p>Review volunteer registrations and manage volunteer access.</p></div>
           <section class="panel sub-panel" aria-labelledby="review-heading">
             <h2 id="review-heading" tabindex="-1">Applications</h2>
             <p id="review-status" role="status" aria-atomic="true">Checking reviewer access…</p>
