@@ -5,6 +5,10 @@ const accessDialog = byId('access-dialog');
 const callDialog = byId('call-dialog');
 const callHeading = byId('call-heading');
 const callDescription = byId('call-description');
+const callOptions = byId('call-options');
+const callProvider = byId('call-provider');
+const callContact = byId('call-contact');
+const externalCall = byId('external-call');
 const confirmCall = byId('confirm-call');
 const modeButton = byId('switch-mode');
 const playAudio = byId('play-audio');
@@ -19,7 +23,8 @@ const notification = byId('notification');
 const installButton = byId('install-app');
 const installDialog = byId('install-dialog');
 const preview = document.querySelector('meta[name="nayana-mode"]').content === 'preview';
-const pages = { home: 'Get assistance', history: 'Call history', volunteer: 'Volunteer mode', admin: 'Volunteer review' };
+const pages = { home: 'Nayana', volunteer: 'Volunteer availability', read: 'Read text', history: 'Call history', settings: 'Settings', admin: 'Volunteer review' };
+const providers = { browser: 'Nayana', phone: 'Mobile SIM', signal: 'Signal', whatsapp: 'WhatsApp' };
 
 let session;
 let sessionPromise;
@@ -70,8 +75,7 @@ function route(focus = false) {
     else link.removeAttribute('aria-current');
   }
   for (const name of Object.keys(pages)) byId(`page-${name}`).hidden = name !== page;
-  byId('page-label').textContent = pages[page];
-  document.title = `Nayana — ${pages[page]}`;
+  document.title = page === 'home' ? 'Nayana' : `${pages[page]} — Nayana`;
   if (page === 'history') renderHistory();
   if (page === 'volunteer') void volunteerPortal.refreshApplication();
   if (page === 'admin') void volunteerPortal.refreshAdmin();
@@ -139,7 +143,6 @@ function callingUnavailable() {
 
 function updateConnectionNote() {
   const message = callingUnavailable();
-  setText(byId('connection-note'), message);
   volunteerToggle.setAttribute('aria-disabled', String(Boolean(message)));
   setText(byId('install-note'), preview ? 'Live calls are unavailable in this preview.' : 'An internet connection is required for live calls.');
   if (message) renderAvailability(null);
@@ -157,7 +160,7 @@ function renderHistory() {
   list.replaceChildren();
   const items = historyItems();
   if (!items.length) {
-    list.append(Object.assign(document.createElement('p'), { textContent: 'No completed calls yet.' }));
+    list.append(Object.assign(document.createElement('p'), { textContent: 'No calls yet.' }));
     return;
   }
   for (const item of items) {
@@ -165,7 +168,9 @@ function renderHistory() {
     entry.className = 'history-entry';
     const label = Object.assign(document.createElement('strong'), { textContent: item.topic });
     const date = new Date(item.date).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-    const detail = Object.assign(document.createElement('p'), { textContent: `${item.mode === 'video' ? 'Video' : 'Audio'} · ${date}` });
+    const mode = item.mode === 'video' ? 'Video' : 'Audio';
+    const type = item.provider && Object.hasOwn(providers, item.provider) ? `${providers[item.provider]} opened for ${mode.toLowerCase()}` : mode;
+    const detail = Object.assign(document.createElement('p'), { textContent: `${type} · ${date}` });
     entry.append(label, detail);
     list.append(entry);
   }
@@ -228,7 +233,7 @@ function renderVolunteer(requests) {
   const incomingLink = byId('incoming-link');
   const count = online && !activeCall ? requests.length : 0;
   if (count && incomingLink.hidden && location.hash !== '#volunteer') {
-    setText(notification, 'Incoming assistance call. Open Volunteer mode to answer.');
+    setText(notification, 'Incoming assistance call. Open Volunteer availability to answer.');
   }
   if (!count && notification.textContent.startsWith('Incoming assistance call')) notification.textContent = '';
   incomingLink.hidden = !count;
@@ -242,7 +247,7 @@ function renderVolunteer(requests) {
   for (const request of requests) {
     const entry = document.createElement('div');
     entry.className = 'incoming-entry';
-    const label = Object.assign(document.createElement('strong'), { textContent: request.topic });
+    const label = Object.assign(document.createElement('strong'), { textContent: `${request.topic} · ${providers[request.provider]}` });
     const answer = Object.assign(document.createElement('button'), {
       className: 'button primary', type: 'button', textContent: 'Answer', disabled: Boolean(activeCall),
     });
@@ -282,25 +287,63 @@ function showCall(call, trigger) {
     confirmCall.focus();
     return;
   }
-  activeCall = { ...call, ack: 0, candidates: [], connected: false };
+  activeCall = { provider: 'browser', ...call, ack: 0, candidates: [], connected: false };
   const volunteering = call.role === 'volunteer';
   callHeading.textContent = volunteering ? 'Answer assistance call' : 'Call a volunteer';
-  callDescription.textContent = volunteering ? `The caller needs help with ${call.topic.toLowerCase()}. You’ll share your microphone.` :
-    `${call.topic}. Allow access to your ${call.mode === 'video' ? 'camera and microphone' : 'microphone'} to request a call.`;
-  confirmCall.textContent = volunteering ? 'Answer call' : `Start ${call.mode} call`;
   confirmCall.disabled = false;
   confirmCall.hidden = false;
-  modeButton.hidden = volunteering;
   modeButton.disabled = false;
-  modeButton.textContent = call.mode === 'video' ? 'Use audio only' : 'Use video';
   playAudio.hidden = true;
   muteButton.hidden = true;
   muteButton.setAttribute('aria-pressed', 'false');
   endCall.hidden = true;
   callMedia.hidden = true;
+  externalCall.hidden = true;
+  externalCall.removeAttribute('href');
+  callContact.value = '';
+  callProvider.value = activeCall.provider;
+  updateCallOptions(activeCall);
   callDialog.showModal();
-  confirmCall.focus();
+  (volunteering ? (callContact.required ? callContact : confirmCall) : callProvider).focus();
 }
+
+function updateCallOptions(call) {
+  const volunteering = call.role === 'volunteer';
+  const external = call.provider !== 'browser';
+  const signal = call.provider === 'signal';
+  callOptions.hidden = volunteering && !external;
+  byId('call-provider-label').hidden = volunteering;
+  callProvider.querySelector('[value="phone"]').disabled = call.mode === 'video';
+  byId('call-contact-label').hidden = !external;
+  byId('call-contact-hint').hidden = !external;
+  callContact.required = external;
+  callContact.type = signal ? 'url' : 'tel';
+  callContact.autocomplete = signal ? 'off' : 'tel';
+  byId('call-contact-name').textContent = signal ? 'Your Signal username share link' : 'Your phone number with country code';
+  byId('call-contact-hint').textContent = signal ?
+    'Copy your username link in Signal from your profile’s QR Code or Link screen. Only the matched participant receives it.' :
+    'Only the matched participant receives this number.';
+  if (external) {
+    callDescription.textContent = `${call.topic}. Use ${providers[call.provider]} for a ${call.mode} call.`;
+  } else {
+    callDescription.textContent = volunteering ? `The caller needs help with ${call.topic.toLowerCase()}. You’ll share your microphone.` :
+      `${call.topic}. Allow access to your ${call.mode === 'video' ? 'camera and microphone' : 'microphone'} to request a call.`;
+  }
+  confirmCall.textContent = volunteering ? 'Answer call' : `Request ${call.mode} call`;
+  modeButton.hidden = volunteering || call.provider === 'phone';
+  modeButton.textContent = call.mode === 'video' ? 'Use audio only' : 'Use video';
+}
+
+callProvider.addEventListener('change', () => {
+  if (!activeCall) return;
+  if (callProvider.value === 'signal' || activeCall.provider === 'signal') callContact.value = '';
+  activeCall.provider = callProvider.value;
+  updateCallOptions(activeCall);
+});
+callOptions.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!confirmCall.disabled && !confirmCall.hidden) confirmCall.click();
+});
 
 for (const control of document.querySelectorAll('[data-request]')) {
   control.addEventListener('click', () => showCall({
@@ -317,9 +360,11 @@ function releaseMedia(call) {
 }
 
 function saveHistory(call) {
-  if (!call.connected || call.recorded) return;
+  if ((!call.connected && !call.launched) || call.recorded) return;
   call.recorded = true;
-  saveSetting('nayana-history', [{ topic: call.topic, mode: call.mode, date: new Date().toISOString() }, ...historyItems()].slice(0, 30));
+  const item = { topic: call.topic, mode: call.mode, date: new Date().toISOString() };
+  if (call.launched) item.provider = call.provider;
+  saveSetting('nayana-history', [item, ...historyItems()].slice(0, 30));
   if (location.hash === '#history') renderHistory();
 }
 
@@ -328,6 +373,10 @@ function finishCall(message, title = 'Call ended') {
   activeCall = null;
   if (call) saveHistory(call);
   releaseMedia(call);
+  callOptions.hidden = true;
+  externalCall.hidden = true;
+  externalCall.removeAttribute('href');
+  callContact.value = '';
   callHeading.textContent = title;
   callDescription.textContent = message;
   muteButton.hidden = true;
@@ -348,6 +397,8 @@ function closeCall() {
     releaseMedia(call);
     if (call.id) void api('end', { callId: call.id }).catch(() => {});
   }
+  externalCall.removeAttribute('href');
+  callContact.value = '';
   callDialog.close();
   if (callTrigger?.isConnected && !callTrigger.disabled) callTrigger.focus();
   else if (!byId('page-volunteer').hidden) volunteerToggle.focus();
@@ -369,9 +420,7 @@ modeButton.addEventListener('click', () => {
   const call = activeCall;
   if (!call || call.id || confirmCall.disabled) return;
   call.mode = call.mode === 'video' ? 'audio' : 'video';
-  callDescription.textContent = `${call.topic}. Allow access to your ${call.mode === 'video' ? 'camera and microphone' : 'microphone'} to request a call.`;
-  confirmCall.textContent = `Start ${call.mode} call`;
-  modeButton.textContent = call.mode === 'video' ? 'Use audio only' : 'Use video';
+  updateCallOptions(call);
 });
 
 playAudio.addEventListener('click', async () => {
@@ -390,39 +439,48 @@ confirmCall.addEventListener('click', async () => {
     closeCall();
     return;
   }
+  const external = call.provider !== 'browser';
+  if (external && !callContact.reportValidity()) return;
   confirmCall.disabled = true;
   modeButton.disabled = true;
-  callDescription.textContent = 'Waiting for media permission…';
+  callProvider.disabled = true;
+  callContact.disabled = true;
+  callDescription.textContent = external ? 'Sending call request…' : 'Waiting for media permission…';
   try {
     const unavailable = callingUnavailable();
     if (unavailable) throw new Error(unavailable);
-    if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
-      throw new Error('Open Nayana on localhost or over HTTPS in a browser that supports calls.');
-    }
     const video = call.role === 'caller' && call.mode === 'video';
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: { ideal: 'environment' } } : false });
-    if (activeCall !== call) {
-      stream.getTracks().forEach((track) => track.stop());
-      return;
+    if (!external) {
+      if (!navigator.mediaDevices?.getUserMedia || !window.RTCPeerConnection) {
+        throw new Error('Open Nayana on localhost or over HTTPS in a browser that supports calls.');
+      }
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: video ? { facingMode: { ideal: 'environment' } } : false });
+      if (activeCall !== call) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      call.stream = stream;
     }
-    call.stream = stream;
-    const result = call.role === 'caller' ? await api('request', { mode: call.mode, topic: call.topic }) :
-      await api('accept', { callId: call.requestId });
+    const contact = external ? callContact.value : undefined;
+    const result = call.role === 'caller' ? await api('request', { mode: call.mode, topic: call.topic, provider: call.provider, contact }) :
+      await api('accept', { callId: call.requestId, contact });
     if (activeCall !== call) {
       void api('end', { callId: result.id }).catch(() => {});
       return;
     }
     call.id = result.id;
+    callOptions.hidden = true;
+    callContact.value = '';
     confirmCall.hidden = true;
     modeButton.hidden = true;
     modeButton.disabled = false;
-    muteButton.hidden = false;
+    muteButton.hidden = external;
     endCall.hidden = false;
     endCall.textContent = call.role === 'caller' ? 'Cancel request' : 'End call';
     callDescription.textContent = call.role === 'caller' ? 'Waiting for a volunteer to answer. You can cancel at any time.' : 'Connecting to the caller…';
     endCall.focus();
-    if (video) localVideo.srcObject = stream;
-    localVideo.hidden = !video;
+    if (video && !external) localVideo.srcObject = call.stream;
+    localVideo.hidden = !video || external;
   } catch (error) {
     if (activeCall !== call) return;
     releaseMedia(call);
@@ -435,7 +493,31 @@ confirmCall.addEventListener('click', async () => {
     confirmCall.disabled = false;
     modeButton.disabled = false;
     confirmCall.focus();
+  } finally {
+    callProvider.disabled = false;
+    callContact.disabled = false;
   }
+});
+
+function showExternalCall(call, contact) {
+  if (!externalCall.hidden || !contact) return;
+  externalCall.href = call.provider === 'phone' ? `tel:${contact}` :
+    call.provider === 'whatsapp' ? `https://wa.me/${contact.slice(1)}` : contact;
+  externalCall.target = call.provider === 'phone' ? '_self' : '_blank';
+  externalCall.rel = 'noopener noreferrer';
+  externalCall.textContent = call.provider === 'phone' ? 'Open phone dialer' : `Open ${providers[call.provider]}`;
+  externalCall.hidden = false;
+  const action = call.provider === 'phone' ? 'Place the call from your phone dialer.' :
+    `Start a ${call.mode} call from the chat in ${providers[call.provider]}.`;
+  setText(callDescription, `You’ve been matched. ${action} Either participant can call.`);
+  endCall.textContent = 'Done';
+  if (document.activeElement === endCall) externalCall.focus();
+}
+
+externalCall.addEventListener('click', () => {
+  if (!activeCall?.id) return;
+  activeCall.launched = true;
+  saveHistory(activeCall);
 });
 
 function signal(call, kind, value) {
@@ -528,6 +610,10 @@ async function poll() {
             state.call?.reason === 'volunteer_unavailable' ? 'The volunteer is no longer available.' : 'The other participant ended the call.';
         finishCall(message);
       } else if (state.call.status === 'matched') {
+        if (call.provider !== 'browser') {
+          showExternalCall(call, state.call.peerContact);
+          return;
+        }
         try {
           if (!call.peer) {
             setText(callDescription, 'Connecting your call…');

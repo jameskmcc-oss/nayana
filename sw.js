@@ -1,8 +1,8 @@
 const cachePrefix = `nayana:${self.registration.scope}:`;
-const cacheVersion = `${cachePrefix}v2`;
+const cacheVersion = `${cachePrefix}v3`;
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = new Set([
-  './index.html', './styles.css', './app.js', './volunteer-portal.js', './volunteer.png', './manifest.webmanifest',
+  './index.html', './styles.css', './app.js', './volunteer-portal.js', './manifest.webmanifest',
   './icon-192.png', './icon-512.png', './icon-maskable-512.png',
 ].map((path) => new URL(path, self.registration.scope).href));
 

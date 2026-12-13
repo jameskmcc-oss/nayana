@@ -1,6 +1,6 @@
 # Nayana
 
-Nayana is a browser app that connects blind and low-vision callers with sighted volunteers. Callers can request audio or share their camera so a volunteer can read text, identify an item, or describe surroundings. Volunteers answer using their microphone.
+Nayana connects blind and low-vision callers with sighted volunteers. The home screen offers **Video call** and **Audio call**. Open **Read text** to ask a volunteer to read aloud what you show them. **Volunteer availability** shows who is ready to help and contains the volunteer sign-in and request controls.
 
 ## Run locally
 
@@ -11,17 +11,26 @@ python server.py
 ```
 
 1. Open [Nayana](http://127.0.0.1:8000) in two browser windows. Use headphones or mute one microphone to prevent feedback if both windows are on the same device.
-2. In one window, sign in as an approved volunteer, open **Volunteer mode**, and choose **Go online**. Keep that tab open.
-3. In the other window, select **Call a volunteer**, choose a call type, and grant media permissions. The volunteer can then choose **Answer**.
+2. In one window, sign in as an approved volunteer under **Volunteer availability** and choose **Go online**. Keep that tab open.
+3. In the other window, select **Video call** or **Audio call**, choose a calling method, and submit the request. The volunteer can then choose **Answer**.
 
-Call history and accessibility preferences are stored in the current browser. The server keeps volunteer availability, queued requests, and WebRTC signaling in memory. Nayana does not store call media. Unanswered requests expire after three minutes.
+| Calling method | What each participant does |
+| --- | --- |
+| Nayana | Grant browser media access. The caller can share their camera for video, and the volunteer answers with their microphone. |
+| Mobile SIM | Choose **Audio call** and enter the phone number you agree to share. Either participant can open their phone dialer after matching and place the call. |
+| Signal | Enter the Signal username share link from your Signal profile. After matching, either participant can open the other person's Signal chat, then start the requested audio or video call. |
+| WhatsApp | Enter the international phone number associated with your WhatsApp account. After matching, either participant can open the other person's chat, then start the requested audio or video call. |
+
+The call request server gives each contact only to the matched participant. Contacts supplied for a call are kept in memory until the request ends. Using a personal phone number can reveal it in either participant's external app. Keep the Nayana request open until the other person has opened their calling app. **Done** closes the Nayana request. End an external call in the app where you placed or answered it.
+
+Call history and accessibility preferences are stored in the current browser. History tracks connected Nayana calls and when someone opened an external calling app. The server keeps volunteer availability, queued requests, and WebRTC signaling in memory. Nayana does not store call media. Unanswered requests expire after three minutes.
 
 ## Verify and approve volunteers
 
 1. Install the record encryption dependency with `python -m pip install -r requirements.txt`.
 2. Set the environment variables below in the backend's secret store or local shell. Keep the SQLite database and encryption key on persistent storage with access restricted to the service operator. Keep the key separate from database backups.
 3. In Stripe, subscribe the backend endpoint `/api/stripe-webhook` to `identity.verification_session.verified`, `identity.verification_session.requires_input`, `identity.verification_session.processing`, and `identity.verification_session.canceled`. Keep the full webhook URL rooted at the configured HTTPS origin. On localhost, applicants can use **Refresh application status** after the Stripe check, and you can forward events with the Stripe CLI for testing.
-4. Applicants enter their name, address, and phone in **Volunteer mode**, confirm the text code, and complete the hosted Stripe identity document check. Reviewers sign in at `/#admin`, review the application, and approve or decline it. Review any name mismatch in Stripe before approving. Admins can suspend approved volunteers.
+4. Applicants enter their name, address, and phone in **Volunteer availability**, confirm the text code, and complete the hosted Stripe identity document check. Reviewers sign in at `/#admin`, review the application, and approve or decline it. Review any name mismatch in Stripe before approving. Admins can suspend approved volunteers.
 
 | Setting | Value |
 | --- | --- |
@@ -43,7 +52,7 @@ Run `python -m unittest discover -s tests` after installing the dependency to te
 
 ## Install Nayana
 
-Use **Install app** on a supported browser. In Safari on iPhone or iPad, choose **Share** and then **Add to Home Screen**. Installation and offline caching require HTTPS or localhost. After the app has loaded online, the interface, accessibility settings, and local call history can still open offline. Requesting and answering calls require a live connection.
+Open **Settings** and choose **Install app** on a supported browser. In Safari on iPhone or iPad, choose **Share** and then **Add to Home Screen**. Installation and offline caching require HTTPS or localhost. After the app has loaded online, the interface, accessibility settings, and local call history can still open offline. Requesting and answering calls require a live connection.
 
 ## Publish the GitHub Pages preview
 

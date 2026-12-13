@@ -7,6 +7,7 @@ from ipaddress import ip_address
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 from threading import Lock
 from time import monotonic
@@ -35,6 +36,7 @@ CLIENT_TIMEOUT = 35
 REQUEST_TIMEOUT = 180
 END_TTL = 90
 CALL_ACTIONS = {"session", "poll", "availability", "request", "accept", "signal", "end", "leave"}
+CALL_PROVIDERS = ("browser", "phone", "signal", "whatsapp")
 VOLUNTEER_ACTIONS = {"status", "send-code", "confirm-phone", "identity", "refresh-identity", "sign-out"}
 ADMIN_ACTIONS = {"status", "sign-in", "sign-out", "queue", "decision"}
 
@@ -45,6 +47,22 @@ class APIError(Exception):
         self.status = status
 
 
+def call_contact(provider, value):
+    if provider == "browser":
+        return None
+    if not isinstance(value, str) or len(value) > 240:
+        raise APIError(HTTPStatus.BAD_REQUEST, "Enter a valid calling contact.")
+    value = value.strip()
+    if provider == "signal":
+        if re.fullmatch(r"https://signal\.me/#eu/[A-Za-z0-9_-]+", value):
+            return value
+        raise APIError(HTTPStatus.BAD_REQUEST, "Enter your Signal username share link.")
+    phone = re.sub(r"[ .()-]", "", value)
+    if re.fullmatch(r"\+[1-9][0-9]{6,14}", phone):
+        return phone
+    raise APIError(HTTPStatus.BAD_REQUEST, "Enter your phone number with its country code.")
+
+
 class Calls:
     def __init__(self):
         self.clients = {}
@@ -53,6 +71,7 @@ class Calls:
 
     def end(self, call, reason, now):
         call.update(status="ended", reason=reason, ended_at=now)
+        call["contacts"].clear()
 
     def expire(self, now):
         for token, client in list(self.clients.items()):
@@ -103,6 +122,9 @@ class Calls:
             if type(ack) is int and 0 <= ack <= call["signal_counts"][token]:
                 signal_list[:] = [item for item in signal_list if item["id"] > ack]
             current = {**self.summary(call), "reason": call.get("reason"), "signals": signal_list.copy()}
+            if call["status"] == "matched" and call["provider"] != "browser":
+                other = next(member for member in call["members"] if member != token)
+                current["peerContact"] = call["contacts"][other]
         return {
             "online": self.clients[token]["online"],
             "available": sum(self.available(other) for other in self.clients if other != token),
@@ -112,7 +134,7 @@ class Calls:
 
     @staticmethod
     def summary(call):
-        return {key: call[key] for key in ("id", "mode", "topic", "status")}
+        return {key: call[key] for key in ("id", "mode", "topic", "status", "provider")}
 
     def handle(self, action, data, approved_volunteer=lambda: None):
         with self.lock:
@@ -155,12 +177,17 @@ class Calls:
                 return {}
             if action == "request":
                 mode, topic = data.get("mode"), data.get("topic")
+                provider = data.get("provider", "browser")
                 if mode not in ("audio", "video") or not isinstance(topic, str) or topic not in TOPICS:
                     raise APIError(HTTPStatus.BAD_REQUEST, "Invalid call options.")
+                if provider not in CALL_PROVIDERS or (provider == "phone" and mode != "audio"):
+                    raise APIError(HTTPStatus.BAD_REQUEST, "This calling app does not support the selected call type.")
                 if self.busy(token):
                     raise APIError(HTTPStatus.CONFLICT, "You already have an active call request.")
+                contact = call_contact(provider, data.get("contact"))
                 call_id = secrets.token_urlsafe(16)
-                call = {"id": call_id, "mode": mode, "topic": topic, "status": "waiting", "members": [token],
+                call = {"id": call_id, "mode": mode, "topic": topic, "provider": provider, "status": "waiting",
+                        "members": [token], "contacts": {token: contact} if contact else {},
                         "created_at": now, "signals": {token: []}, "signal_counts": {token: 0}}
                 self.calls[call_id] = call
                 return self.summary(call)
@@ -169,6 +196,9 @@ class Calls:
             if action == "accept":
                 if not call or call["status"] != "waiting" or token in call["members"] or not self.available(token):
                     raise APIError(HTTPStatus.CONFLICT, "This call is no longer available.")
+                contact = call_contact(call["provider"], data.get("contact"))
+                if contact:
+                    call["contacts"][token] = contact
                 call["members"].append(token)
                 call["signals"][token] = []
                 call["signal_counts"][token] = 0
@@ -181,8 +211,8 @@ class Calls:
                     self.end(call, "finished", now)
                 return {}
             if action == "signal":
-                if call["status"] != "matched":
-                    raise APIError(HTTPStatus.CONFLICT, "The call is no longer active.")
+                if call["status"] != "matched" or call["provider"] != "browser":
+                    raise APIError(HTTPStatus.CONFLICT, "There is no active browser call.")
                 other = next(member for member in call["members"] if member != token)
                 signal = data.get("signal")
                 if not isinstance(signal, dict) or signal.get("kind") not in ("description", "candidate"):
