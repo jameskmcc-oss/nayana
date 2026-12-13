@@ -2,6 +2,12 @@
 
 Nayana connects blind and low-vision callers with sighted volunteers. The home screen offers **Video call** and **Audio call**. Open **Read text** to ask a volunteer to read aloud what you show them. **Volunteer availability** shows who is ready to help and contains the volunteer sign-in and request controls.
 
+## Call a saved volunteer
+
+Open **Settings**, enter the name of a volunteer you already know and at least one contact method, then choose **Save volunteer**. From **Audio call** or **Video call**, choose **Saved volunteer** and open the calling app. Mobile SIM opens the phone dialer for audio only. Signal and WhatsApp open the volunteer's chat so you can start the requested call in that app.
+
+This works in the GitHub Pages preview without the matching service. The contact stays in the current browser. You can update or remove it in **Settings**. Each person can save the other's contact on their own device if both want a shortcut. Live availability and automatic matching require the Python service.
+
 ## Run locally
 
 Use Python 3.10 or later. The interface and calling server can start without verification credentials. Volunteer registration and availability become active after verification is configured.
@@ -52,11 +58,11 @@ Run `python -m unittest discover -s tests` after installing the dependency to te
 
 ## Install Nayana
 
-Open **Settings** and choose **Install app** on a supported browser. In Safari on iPhone or iPad, choose **Share** and then **Add to Home Screen**. Installation and offline caching require HTTPS or localhost. After the app has loaded online, the interface, accessibility settings, and local call history can still open offline. Requesting and answering calls require a live connection.
+Open **Settings** and choose **Install app** on a supported browser. In Safari on iPhone or iPad, choose **Share** and then **Add to Home Screen**. Installation and offline caching require HTTPS or localhost. After the app has loaded online, the interface, accessibility settings, locally saved volunteer, and call history can still open offline. Automatic matching requires a live connection.
 
 ## Publish the GitHub Pages preview
 
-The GitHub Actions workflow publishes the installable preview on pushes to `main` and can also be run manually. Set the Pages publishing source to **GitHub Actions** in the repository settings. The preview works under `/nayana/`. The HTTPS Python service is required for registration, administration, and live calls.
+The GitHub Actions workflow publishes the installable preview on pushes to `main` and can also be run manually. Set the Pages publishing source to **GitHub Actions** in the repository settings. The preview works under `/nayana/` and supports saved-volunteer shortcuts. The HTTPS Python service is required for registration, administration, and calls that use automatic volunteer matching.
 
 Build the same preview locally with `python scripts/build_pages.py _site`, then serve it with `python -m http.server 8100 --directory _site`.
 

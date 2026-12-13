@@ -106,6 +106,22 @@
         </section>
         <section id="page-settings" hidden aria-labelledby="settings-heading">
           <div class="intro"><h1 id="settings-heading">Settings</h1></div>
+          <section class="panel sub-panel" aria-labelledby="saved-volunteer-heading">
+            <h2 id="saved-volunteer-heading" tabindex="-1">Saved volunteer</h2>
+            <p>Save one volunteer on this device. Enter at least one way to reach them.</p>
+            <form id="saved-volunteer-form" class="form-stack" method="post" autocomplete="off">
+              <label>Volunteer name <input name="name" maxlength="80" required></label>
+              <label>Mobile SIM number with country code <input name="phone" type="tel" maxlength="35"></label>
+              <label>Signal username share link <input name="signal" type="url" maxlength="240" aria-describedby="saved-signal-hint"></label>
+              <p class="field-hint" id="saved-signal-hint">Ask the volunteer to copy the username link from their Signal profile under QR Code or Link.</p>
+              <label>WhatsApp number with country code <input name="whatsapp" type="tel" maxlength="35"></label>
+              <div class="form-actions">
+                <button type="submit" class="button primary">Save volunteer</button>
+                <button type="button" class="button secondary" id="remove-saved-volunteer" hidden>Remove volunteer</button>
+              </div>
+            </form>
+            <p id="saved-volunteer-status" role="status" aria-atomic="true"></p>
+          </section>
           <div class="form-actions">
             <button type="button" class="button secondary" data-access><svg><use href="#access"/></svg> Accessibility</button>
             <button type="button" class="button secondary" id="install-app" hidden><svg><use href="#install"/></svg> Install app</button>
@@ -124,7 +140,7 @@
   <dialog id="install-dialog" aria-labelledby="install-heading">
     <div class="dialog-head"><h2 id="install-heading">Install Nayana</h2><button class="icon-button" data-close aria-label="Close installation instructions"><svg><use href="#close"/></svg></button></div>
     <p>On iPhone or iPad, open this page in Safari, choose Share, then Add to Home Screen. On Android or desktop, look for Install app or Add to Home screen in your browser menu.</p>
-    <p class="dialog-note" id="install-note">An internet connection is required for live calls.</p>
+    <p class="dialog-note">You can open your phone dialer for a saved volunteer even when Nayana is offline.</p>
     <button type="button" class="button primary" data-close>Done</button>
   </dialog>
   <dialog id="access-dialog" aria-labelledby="access-heading">
@@ -137,6 +153,12 @@
     <div class="dialog-head"><h2 id="call-heading">Call a volunteer</h2><button class="icon-button" id="close-call" aria-label="Close call window"><svg><use href="#close"/></svg></button></div>
     <p id="call-description" role="status" aria-atomic="true"></p>
     <form class="form-stack" id="call-options">
+      <label id="call-target-label">Who to call
+        <select id="call-target">
+          <option value="saved">Saved volunteer</option>
+          <option value="match">Available volunteer</option>
+        </select>
+      </label>
       <label id="call-provider-label">Call with
         <select id="call-provider">
           <option value="browser">Nayana</option>
@@ -151,6 +173,7 @@
       <p id="call-contact-hint" hidden></p>
     </form>
     <a class="button primary external-call" id="external-call" hidden></a>
+    <a class="button secondary external-call" href="#settings" id="saved-volunteer-settings" hidden>Edit saved volunteer</a>
     <div id="call-media" hidden><video id="remote-video" autoplay playsinline aria-label="Incoming call media"></video><video id="local-video" muted autoplay playsinline aria-label="Your camera preview"></video></div>
     <div class="call-actions"><button class="button primary" id="confirm-call">Start video call</button><button class="button secondary" id="switch-mode" hidden>Use audio only</button><button class="button primary" id="play-audio" hidden>Play call audio</button><button class="button secondary" id="toggle-mic" aria-pressed="false" hidden><svg><use href="#mic"/></svg>Mute microphone</button><button class="button danger" id="end-call" hidden>Cancel request</button></div>
   </dialog>

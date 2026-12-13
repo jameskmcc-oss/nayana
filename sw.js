@@ -1,5 +1,5 @@
 const cachePrefix = `nayana:${self.registration.scope}:`;
-const cacheVersion = `${cachePrefix}v3`;
+const cacheVersion = `${cachePrefix}v4`;
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = new Set([
   './index.html', './styles.css', './app.js', './volunteer-portal.js', './manifest.webmanifest',

@@ -6,9 +6,14 @@ const callDialog = byId('call-dialog');
 const callHeading = byId('call-heading');
 const callDescription = byId('call-description');
 const callOptions = byId('call-options');
+const callTarget = byId('call-target');
 const callProvider = byId('call-provider');
 const callContact = byId('call-contact');
 const externalCall = byId('external-call');
+const savedSettings = byId('saved-volunteer-settings');
+const savedForm = byId('saved-volunteer-form');
+const removeSaved = byId('remove-saved-volunteer');
+const savedStatus = byId('saved-volunteer-status');
 const confirmCall = byId('confirm-call');
 const modeButton = byId('switch-mode');
 const playAudio = byId('play-audio');
@@ -35,6 +40,7 @@ let incomingKey;
 let callTrigger;
 let installPrompt;
 let volunteerApproved = false;
+let savedVolunteer = readSetting('nayana-saved-volunteer', null);
 
 const volunteerPortal = createVolunteerPortal(send, preview, (approved) => {
   volunteerApproved = approved;
@@ -57,10 +63,75 @@ function readSetting(key, fallback) {
 function saveSetting(key, value) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    // Calls remain available when browser storage is disabled.
+    return false;
   }
 }
+
+function normalizeSavedContact(provider, value) {
+  if (provider === 'browser' || typeof value !== 'string') return '';
+  const contact = value.trim();
+  if (provider === 'signal') {
+    return /^https:\/\/signal\.me\/#eu\/[A-Za-z0-9_-]+$/.test(contact) ? contact : '';
+  }
+  const phone = contact.replace(/[ .()-]/g, '');
+  return /^\+[1-9][0-9]{6,14}$/.test(phone) ? phone : '';
+}
+
+function renderSavedVolunteer() {
+  for (const input of savedForm.querySelectorAll('input')) {
+    input.value = savedVolunteer?.[input.name] ?? '';
+  }
+  removeSaved.hidden = !savedVolunteer;
+}
+
+function storeVolunteer(volunteer) {
+  if (!saveSetting('nayana-saved-volunteer', volunteer)) {
+    setText(savedStatus, 'This browser blocked local storage. Your changes could not be saved.');
+    return false;
+  }
+  savedVolunteer = volunteer;
+  renderSavedVolunteer();
+  return true;
+}
+
+savedForm.addEventListener('input', (event) => {
+  event.target.setCustomValidity('');
+  setText(savedStatus, '');
+});
+savedForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const name = savedForm.elements.namedItem('name');
+  const volunteer = { name: name.value.trim() };
+  if (!volunteer.name) {
+    name.setCustomValidity('Enter the volunteer’s name.');
+    name.reportValidity();
+    return;
+  }
+  for (const provider of ['phone', 'signal', 'whatsapp']) {
+    const input = savedForm.elements.namedItem(provider);
+    volunteer[provider] = normalizeSavedContact(provider, input.value);
+    if (input.value.trim() && !volunteer[provider]) {
+      input.setCustomValidity(provider === 'signal' ? 'Enter a Signal username share link.' : 'Enter a phone number with its country code.');
+      input.reportValidity();
+      return;
+    }
+  }
+  if (!(volunteer.phone || volunteer.signal || volunteer.whatsapp)) {
+    setText(savedStatus, 'Enter at least one way to reach the volunteer.');
+    savedForm.elements.namedItem('phone').focus();
+    return;
+  }
+  if (storeVolunteer(volunteer)) setText(savedStatus, `${volunteer.name} saved on this device.`);
+});
+removeSaved.addEventListener('click', () => {
+  if (!storeVolunteer(null)) return;
+  for (const input of savedForm.querySelectorAll('input')) input.setCustomValidity('');
+  setText(savedStatus, 'Saved volunteer removed from this device.');
+  savedForm.elements.namedItem('name').focus();
+});
+renderSavedVolunteer();
 
 function setText(element, value) {
   if (element.textContent !== value) element.textContent = value;
@@ -136,7 +207,7 @@ installButton.addEventListener('click', async () => {
 });
 
 function callingUnavailable() {
-  if (preview) return 'Live calls are unavailable in this preview.';
+  if (preview) return 'Automatic volunteer matching is unavailable in this preview.';
   if (!navigator.onLine) return 'You’re offline. Reconnect to request or answer a call.';
   return '';
 }
@@ -144,7 +215,6 @@ function callingUnavailable() {
 function updateConnectionNote() {
   const message = callingUnavailable();
   volunteerToggle.setAttribute('aria-disabled', String(Boolean(message)));
-  setText(byId('install-note'), preview ? 'Live calls are unavailable in this preview.' : 'An internet connection is required for live calls.');
   if (message) renderAvailability(null);
 }
 
@@ -281,14 +351,15 @@ function showCall(call, trigger) {
   if (activeCall || callDialog.open) return;
   callTrigger = trigger;
   const unavailable = callingUnavailable();
-  if (unavailable) {
+  const volunteering = call.role === 'volunteer';
+  if (unavailable && volunteering) {
     finishCall(unavailable, 'Calling unavailable');
     callDialog.showModal();
     confirmCall.focus();
     return;
   }
-  activeCall = { provider: 'browser', ...call, ack: 0, candidates: [], connected: false };
-  const volunteering = call.role === 'volunteer';
+  const saved = !volunteering && Boolean(savedVolunteer || unavailable);
+  activeCall = { provider: 'browser', ...call, saved, ack: 0, candidates: [], connected: false };
   callHeading.textContent = volunteering ? 'Answer assistance call' : 'Call a volunteer';
   confirmCall.disabled = false;
   confirmCall.hidden = false;
@@ -301,19 +372,39 @@ function showCall(call, trigger) {
   externalCall.hidden = true;
   externalCall.removeAttribute('href');
   callContact.value = '';
-  callProvider.value = activeCall.provider;
+  callTarget.disabled = false;
+  callProvider.disabled = false;
+  callContact.disabled = false;
+  callTarget.value = saved ? 'saved' : 'match';
+  callTarget.querySelector('[value="match"]').disabled = Boolean(unavailable);
   updateCallOptions(activeCall);
   callDialog.showModal();
-  (volunteering ? (callContact.required ? callContact : confirmCall) : callProvider).focus();
+  (volunteering ? (callContact.required ? callContact : confirmCall) : callTarget).focus();
 }
 
 function updateCallOptions(call) {
   const volunteering = call.role === 'volunteer';
+  byId('call-target-label').hidden = volunteering;
+  const supported = [...callProvider.options].filter((option) => {
+    const provider = option.value;
+    option.hidden = call.saved && !normalizeSavedContact(provider, savedVolunteer?.[provider]);
+    option.disabled = option.hidden || (provider === 'phone' && call.mode === 'video');
+    return !option.disabled;
+  });
+  if (!supported.some((option) => option.value === call.provider)) call.provider = supported[0]?.value ?? '';
+  callProvider.value = call.provider;
+  modeButton.textContent = call.mode === 'video' ? 'Use audio only' : 'Use video';
+  savedSettings.hidden = true;
+  externalCall.hidden = true;
+  externalCall.removeAttribute('href');
+  if (call.saved) {
+    updateSavedCall(call);
+    return;
+  }
   const external = call.provider !== 'browser';
   const signal = call.provider === 'signal';
   callOptions.hidden = volunteering && !external;
   byId('call-provider-label').hidden = volunteering;
-  callProvider.querySelector('[value="phone"]').disabled = call.mode === 'video';
   byId('call-contact-label').hidden = !external;
   byId('call-contact-hint').hidden = !external;
   callContact.required = external;
@@ -329,10 +420,46 @@ function updateCallOptions(call) {
     callDescription.textContent = volunteering ? `The caller needs help with ${call.topic.toLowerCase()}. You’ll share your microphone.` :
       `${call.topic}. Allow access to your ${call.mode === 'video' ? 'camera and microphone' : 'microphone'} to request a call.`;
   }
+  confirmCall.hidden = false;
   confirmCall.textContent = volunteering ? 'Answer call' : `Request ${call.mode} call`;
   modeButton.hidden = volunteering || call.provider === 'phone';
-  modeButton.textContent = call.mode === 'video' ? 'Use audio only' : 'Use video';
 }
+
+function updateSavedCall(call) {
+  callOptions.hidden = false;
+  byId('call-provider-label').hidden = !call.provider;
+  byId('call-contact-label').hidden = true;
+  byId('call-contact-hint').hidden = true;
+  callContact.required = false;
+  confirmCall.hidden = true;
+  modeButton.hidden = !savedVolunteer || call.provider === 'phone';
+  savedSettings.textContent = savedVolunteer ? 'Edit saved volunteer' : 'Add a saved volunteer';
+  savedSettings.hidden = false;
+  if (!savedVolunteer) {
+    setText(callDescription, 'Add a volunteer’s contact details in Settings to call them directly.');
+    return;
+  }
+  if (!call.provider) {
+    setText(callDescription, `${savedVolunteer.name} has a SIM number for audio. Add Signal or WhatsApp for video.`);
+    return;
+  }
+  showExternalCall(call, normalizeSavedContact(call.provider, savedVolunteer[call.provider]));
+}
+
+callTarget.addEventListener('change', () => {
+  if (!activeCall) return;
+  activeCall.saved = callTarget.value === 'saved';
+  activeCall.provider = 'browser';
+  callContact.value = '';
+  updateCallOptions(activeCall);
+});
+savedSettings.addEventListener('click', (event) => {
+  event.preventDefault();
+  closeCall();
+  history.pushState(null, '', '#settings');
+  route();
+  byId('saved-volunteer-heading').focus();
+});
 
 callProvider.addEventListener('change', () => {
   if (!activeCall) return;
@@ -374,6 +501,7 @@ function finishCall(message, title = 'Call ended') {
   if (call) saveHistory(call);
   releaseMedia(call);
   callOptions.hidden = true;
+  savedSettings.hidden = true;
   externalCall.hidden = true;
   externalCall.removeAttribute('href');
   callContact.value = '';
@@ -442,6 +570,7 @@ confirmCall.addEventListener('click', async () => {
   const external = call.provider !== 'browser';
   if (external && !callContact.reportValidity()) return;
   confirmCall.disabled = true;
+  callTarget.disabled = true;
   modeButton.disabled = true;
   callProvider.disabled = true;
   callContact.disabled = true;
@@ -494,8 +623,11 @@ confirmCall.addEventListener('click', async () => {
     modeButton.disabled = false;
     confirmCall.focus();
   } finally {
-    callProvider.disabled = false;
-    callContact.disabled = false;
+    if (activeCall === call) {
+      callTarget.disabled = false;
+      callProvider.disabled = false;
+      callContact.disabled = false;
+    }
   }
 });
 
@@ -509,13 +641,14 @@ function showExternalCall(call, contact) {
   externalCall.hidden = false;
   const action = call.provider === 'phone' ? 'Place the call from your phone dialer.' :
     `Start a ${call.mode} call from the chat in ${providers[call.provider]}.`;
-  setText(callDescription, `You’ve been matched. ${action} Either participant can call.`);
+  setText(callDescription, call.saved ? `${savedVolunteer.name}. ${action}` : `You’ve been matched. ${action} Either participant can call.`);
+  if (call.saved) return;
   endCall.textContent = 'Done';
   if (document.activeElement === endCall) externalCall.focus();
 }
 
 externalCall.addEventListener('click', () => {
-  if (!activeCall?.id) return;
+  if (!activeCall || (!activeCall.saved && !activeCall.id)) return;
   activeCall.launched = true;
   saveHistory(activeCall);
 });
