@@ -71,6 +71,8 @@ Open **Settings** and choose **Install app** on a supported browser. In Safari o
 
 The GitHub Actions workflow publishes the installable site on pushes to `main` and can also be run manually. Set the Pages publishing source to **GitHub Actions** in the repository settings. With no backend configured, the site works as a preview under `/nayana/` and supports saved-volunteer shortcuts.
 
+In the preview, open **Volunteer availability** and choose **Try volunteer registration demo**. Enter the sample code displayed on the page, then choose **Go online in demo**. The flow uses no personal details and resets when you reload the page.
+
 To enable live registration and automatic matching at the same Pages address:
 
 1. Deploy `server.py` to an HTTPS Python host. Configure Twilio Verify and encrypted persistent storage as described above. On the host, set `NAYANA_PUBLIC_ORIGIN` to the backend's HTTPS origin and `NAYANA_PAGES_ORIGIN` to `https://jameskmcc-oss.github.io`.

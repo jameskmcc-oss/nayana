@@ -6,8 +6,57 @@ const statuses = {
   suspended: 'Your volunteer access was suspended.',
 };
 
+function enableRegistrationDemo(get) {
+  const start = get('demo-start');
+  const form = get('demo-code-form');
+  const input = form.querySelector('input');
+  const status = get('demo-status');
+  const availability = get('demo-availability');
+  const toggle = get('demo-online');
+  let online = false;
+
+  get('volunteer-demo').hidden = false;
+  start.addEventListener('click', () => {
+    start.hidden = true;
+    form.hidden = false;
+    status.hidden = false;
+    input.focus();
+  });
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (input.value !== get('demo-code').textContent) {
+      status.textContent = 'Enter the sample code shown above.';
+      input.setAttribute('aria-invalid', 'true');
+      input.focus();
+      input.select();
+      return;
+    }
+    form.hidden = true;
+    availability.hidden = false;
+    status.textContent = 'Demo registration complete. You’re offline in the demo.';
+    toggle.focus();
+  });
+  input.addEventListener('input', () => input.removeAttribute('aria-invalid'));
+  toggle.addEventListener('click', () => {
+    online = !online;
+    status.textContent = online ? 'You’re online in the demo. Live call matching is unavailable.' : 'You’re offline in the demo.';
+    toggle.textContent = online ? 'Go offline in demo' : 'Go online in demo';
+  });
+  get('demo-reset').addEventListener('click', () => {
+    online = false;
+    toggle.textContent = 'Go online in demo';
+    form.reset();
+    status.hidden = true;
+    status.textContent = '';
+    availability.hidden = true;
+    start.hidden = false;
+    start.focus();
+  });
+}
+
 export function createVolunteerPortal(request, preview, onApproval) {
   const get = (id) => document.getElementById(id);
+  if (preview) enableRegistrationDemo(get);
   const volunteerForm = get('volunteer-form');
   const codeForm = get('phone-code-form');
   const adminForm = get('admin-form');

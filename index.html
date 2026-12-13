@@ -91,6 +91,20 @@
           <section class="panel sub-panel" aria-labelledby="application-heading">
             <h2 id="application-heading" tabindex="-1">Volunteer application</h2>
             <p id="application-status" role="status" aria-atomic="true">Checking application status…</p>
+            <div id="volunteer-demo" class="form-stack" hidden>
+              <p>Try registration and volunteer availability with a sample code. This demo runs in your browser and sends no SMS.</p>
+              <div class="form-actions"><button id="demo-start" type="button" class="button primary">Try volunteer registration demo</button></div>
+              <form id="demo-code-form" class="form-stack" hidden>
+                <p id="demo-code-hint">Sample SMS code <strong id="demo-code">123456</strong></p>
+                <label>Demo verification code <input type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" aria-describedby="demo-code-hint" required></label>
+                <div class="form-actions"><button type="submit" class="button primary">Verify demo code</button></div>
+              </form>
+              <p id="demo-status" role="status" aria-atomic="true" hidden></p>
+              <div id="demo-availability" class="form-actions" hidden>
+                <button id="demo-online" type="button" class="button primary">Go online in demo</button>
+                <button id="demo-reset" type="button" class="button secondary">Restart demo</button>
+              </div>
+            </div>
             <div id="volunteer-entry" hidden>
               <form id="volunteer-form" class="form-stack" method="post">
                 <div class="form-stack" id="registration-fields">
