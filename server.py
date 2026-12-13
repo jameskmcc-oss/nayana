@@ -230,8 +230,32 @@ class Calls:
 class Handler(BaseHTTPRequestHandler):
     calls = Calls()
     volunteers = None
+    pages_origin = None
 
-    def respond(self, status, content_type, data, cookie=None):
+    def pages_request(self):
+        return bool(self.pages_origin and self.headers.get("Origin") == self.pages_origin)
+
+    def send_pages_headers(self):
+        self.send_header("Vary", "Origin")
+        if self.pages_request():
+            self.send_header("Access-Control-Allow-Origin", self.pages_origin)
+            self.send_header("Access-Control-Allow-Credentials", "true")
+
+    def do_OPTIONS(self):
+        path = urlsplit(self.path).path
+        if (not self.pages_request() or not path.startswith("/api/")
+                or path.startswith("/api/admin/") or path == "/api/stripe-webhook"
+                or self.headers.get("Access-Control-Request-Method") != "POST"):
+            self.send_error(HTTPStatus.FORBIDDEN)
+            return
+        self.send_response(HTTPStatus.NO_CONTENT)
+        self.send_pages_headers()
+        self.send_header("Access-Control-Allow-Methods", "POST")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.send_header("Access-Control-Max-Age", "600")
+        self.end_headers()
+
+    def respond(self, status, content_type, data, cookie=None, api=False):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
@@ -239,7 +263,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; object-src 'none'")
+        if api and self.pages_origin:
+            self.send_pages_headers()
         if cookie:
+            if self.pages_request():
+                cookie = cookie.replace("SameSite=Lax; Secure", "SameSite=None; Secure; Partitioned")
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
         try:
@@ -273,7 +301,9 @@ class Handler(BaseHTTPRequestHandler):
                 self.volunteers.webhook(body, self.headers.get("Stripe-Signature"))
                 response = {}
             else:
-                if self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
+                if self.pages_request() and action.startswith("admin/"):
+                    raise APIError(HTTPStatus.FORBIDDEN, "Open the Nayana service for volunteer review.")
+                if not self.pages_request() and self.headers.get("Sec-Fetch-Site") not in (None, "same-origin", "none"):
                     raise APIError(HTTPStatus.FORBIDDEN, "Requests must come from this app.")
                 data = json.loads(body)
                 if not isinstance(data, dict):
@@ -288,7 +318,7 @@ class Handler(BaseHTTPRequestHandler):
             response, status = {"error": str(error)}, error.status
         except (ValueError, UnicodeDecodeError):
             response, status = {"error": "Invalid request."}, HTTPStatus.BAD_REQUEST
-        self.respond(status, "application/json; charset=utf-8", json.dumps(response).encode(), cookie)
+        self.respond(status, "application/json; charset=utf-8", json.dumps(response).encode(), cookie, api=True)
 
     def volunteer_action(self, action, data, cookies):
         area, _, operation = action.partition("/")
@@ -300,7 +330,7 @@ class Handler(BaseHTTPRequestHandler):
             if operation == "status":
                 return {"configured": False}, None
             raise APIError(HTTPStatus.SERVICE_UNAVAILABLE, "Volunteer verification has not been set up.")
-        if self.headers.get("Origin") != directory.origin:
+        if not self.pages_request() and self.headers.get("Origin") != directory.origin:
             raise APIError(HTTPStatus.FORBIDDEN, "Open Nayana on its configured address to continue.")
         if area == "caller":
             if operation == "status":
@@ -359,6 +389,12 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8000")))
     args = parser.parse_args()
     Handler.volunteers = VolunteerDirectory.from_environment()
+    Handler.pages_origin = os.environ.get("NAYANA_PAGES_ORIGIN") or None
+    if Handler.pages_origin:
+        if not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?", Handler.pages_origin):
+            parser.error("NAYANA_PAGES_ORIGIN must be an HTTPS origin without a trailing slash")
+        if not Handler.volunteers or not Handler.volunteers.secure_cookie:
+            parser.error("GitHub Pages requires an HTTPS Nayana service with SMS verification configured")
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         print(f"Nayana is running at http://{args.host}:{server.server_port}", flush=True)
         try:

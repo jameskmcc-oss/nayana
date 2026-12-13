@@ -29,6 +29,8 @@ const notification = byId('notification');
 const installButton = byId('install-app');
 const installDialog = byId('install-dialog');
 const preview = document.querySelector('meta[name="nayana-mode"]').content === 'preview';
+const apiOrigin = document.querySelector('meta[name="nayana-api-origin"]')?.content;
+const apiBase = apiOrigin ? `${apiOrigin}/api/` : './api/';
 const pages = { home: 'Nayana', register: 'Register', caller: 'Caller registration', volunteer: 'Volunteer availability', read: 'Read text', history: 'Call history', settings: 'Settings', admin: 'Volunteer review' };
 const providers = { browser: 'Nayana', phone: 'Mobile SIM', signal: 'Signal', whatsapp: 'WhatsApp' };
 
@@ -161,7 +163,16 @@ function route(focus = false) {
   if (page === 'history') renderHistory();
   if (page === 'caller') void callerPortal.refresh();
   if (page === 'volunteer') void volunteerPortal.refreshApplication();
-  if (page === 'admin') void volunteerPortal.refreshAdmin();
+  if (page === 'admin') {
+    if (apiOrigin) {
+      const link = byId('backend-admin');
+      link.href = `${apiOrigin}/#admin`;
+      link.hidden = false;
+      byId('review-status').hidden = true;
+    } else {
+      void volunteerPortal.refreshAdmin();
+    }
+  }
   if (focus) {
     const heading = byId(`page-${page}`).querySelector('h1');
     heading.tabIndex = -1;
@@ -259,8 +270,9 @@ function renderHistory() {
 }
 
 async function send(action, data) {
-  const response = await fetch(`./api/${action}`, {
+  const response = await fetch(`${apiBase}${action}`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data),
     signal: AbortSignal.timeout(action.includes('/') ? 30000 : 8000),
@@ -781,7 +793,7 @@ async function poll() {
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) return;
   if (activeCall) saveHistory(activeCall);
-  if (session) navigator.sendBeacon('./api/leave', new Blob([JSON.stringify({ token: session.token })], { type: 'application/json' }));
+  if (session) navigator.sendBeacon(`${apiBase}leave`, new Blob([JSON.stringify({ token: session.token })], { type: 'application/json' }));
 });
 
 route(!registeredRole && ['', '#home'].includes(location.hash));

@@ -93,6 +93,35 @@ class VolunteerVerificationTest(unittest.TestCase):
             with QuietHandler.volunteers.db() as db:
                 db.execute("UPDATE volunteers SET status = 'identity_pending'")
 
+    def test_pages_can_register_and_go_online_with_partitioned_session(self):
+        pages = "https://jameskmcc-oss.github.io"
+        with patch.object(QuietHandler, "pages_origin", pages), patch.object(QuietHandler.volunteers, "secure_cookie", True):
+            preflight = Request(f"{self.origin}/api/volunteer/send-code", method="OPTIONS", headers={
+                "Origin": pages, "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "content-type",
+            })
+            with self.anonymous.open(preflight, timeout=5) as response:
+                self.assertEqual(response.status, 204)
+                self.assertEqual(response.headers["Access-Control-Allow-Origin"], pages)
+                self.assertEqual(response.headers["Access-Control-Allow-Credentials"], "true")
+
+            headers = {"Origin": pages, "Sec-Fetch-Site": "cross-site"}
+            challenge = self.post(self.anonymous, "volunteer/send-code", {"phone number": "+12025550199"}, **headers)["challenge"]
+            data = {"challenge": challenge, "code": "000000", "register": True,
+                    "name": "Test Volunteer", "address": "Example unit forty-two"}
+            request = Request(f"{self.origin}/api/volunteer/confirm-phone", json.dumps(data).encode(),
+                              {"Content-Type": "application/json", **headers})
+            with self.anonymous.open(request, timeout=5) as response:
+                self.assertEqual(json.load(response)["status"], "approved")
+                cookie = response.headers["Set-Cookie"]
+                self.assertTrue(cookie.endswith("; HttpOnly; SameSite=None; Secure; Partitioned"))
+            headers["Cookie"] = cookie.split(";", 1)[0]
+            token = self.post(self.anonymous, "session", **headers)["token"]
+            self.assertTrue(self.post(self.anonymous, "availability", {"token": token, "online": True}, **headers)["online"])
+            self.post(self.anonymous, "admin/status", expected=403, **headers)
+            self.post(self.anonymous, "volunteer/status", expected=403,
+                      **{**headers, "Origin": "https://other.example"})
+
     def verify_identity(self, first_name="Test"):
         start = self.post(self.volunteer, "volunteer/identity")
         self.assertEqual("https://verify.stripe.com/start/test", start["url"])

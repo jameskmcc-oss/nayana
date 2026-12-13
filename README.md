@@ -67,9 +67,17 @@ Run `python -m unittest discover -s tests` after installing the dependency to te
 
 Open **Settings** and choose **Install app** on a supported browser. In Safari on iPhone or iPad, choose **Share** and then **Add to Home Screen**. Installation and offline caching require HTTPS or localhost. After the app has loaded online, the interface, accessibility settings, locally saved volunteer, and call history can still open offline. Automatic matching requires a live connection.
 
-## Publish the GitHub Pages preview
+## Publish to GitHub Pages
 
-The GitHub Actions workflow publishes the installable preview on pushes to `main` and can also be run manually. Set the Pages publishing source to **GitHub Actions** in the repository settings. The preview works under `/nayana/` and supports saved-volunteer shortcuts. The HTTPS Python service is required for registration, administration, and calls that use automatic volunteer matching.
+The GitHub Actions workflow publishes the installable site on pushes to `main` and can also be run manually. Set the Pages publishing source to **GitHub Actions** in the repository settings. With no backend configured, the site works as a preview under `/nayana/` and supports saved-volunteer shortcuts.
+
+To enable live registration and automatic matching at the same Pages address:
+
+1. Deploy `server.py` to an HTTPS Python host. Configure Twilio Verify and encrypted persistent storage as described above. On the host, set `NAYANA_PUBLIC_ORIGIN` to the backend's HTTPS origin and `NAYANA_PAGES_ORIGIN` to `https://jameskmcc-oss.github.io`.
+2. Set the repository's Actions variable `NAYANA_API_ORIGIN` to the backend's HTTPS origin, without a path or trailing slash. Run **Publish Nayana to GitHub Pages** to rebuild the site.
+3. Open the Pages site, choose **I want to volunteer**, complete SMS verification, and confirm **Go online** works. From a second device, request a call and verify that the volunteer receives it.
+
+Pages sign-in uses partitioned cookies. Open `/#admin` directly on the backend for volunteer review and use that host for any outstanding legacy Stripe checks that return there.
 
 Build the same preview locally with `python scripts/build_pages.py _site`, then serve it with `python -m http.server 8100 --directory _site`.
 
