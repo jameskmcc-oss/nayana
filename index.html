@@ -35,7 +35,38 @@
         <a href="#volunteer" class="button incoming-link" id="incoming-link" hidden><svg><use href="#phone"/></svg><span>Incoming call</span></a>
       </header>
       <main id="main" tabindex="-1">
-        <section id="page-home" aria-labelledby="home-heading">
+        <section id="page-register" hidden aria-labelledby="register-heading">
+          <div class="intro"><h1 id="register-heading">Welcome to Nayana</h1><p>Choose how you want to use Nayana.</p></div>
+          <div class="home-actions">
+            <a class="button primary" href="#caller">I’m blind or have low vision</a>
+            <a class="button secondary" href="#volunteer">I want to volunteer</a>
+          </div>
+        </section>
+        <section id="page-caller" hidden aria-labelledby="caller-heading">
+          <div class="intro"><h1 id="caller-heading">Caller registration</h1><p id="caller-status" role="status" aria-atomic="true">Checking registration…</p></div>
+          <form id="caller-form" class="form-stack" method="post" hidden>
+            <label id="caller-name-label">Your name <input name="name" autocomplete="name" maxlength="150" required></label>
+            <label id="caller-phone-label">Phone number with country code <input name="phone" type="tel" autocomplete="tel" maxlength="35" required></label>
+            <div class="form-actions">
+              <button type="submit" class="button primary" id="caller-submit">Send text code</button>
+              <button type="button" class="button secondary" id="caller-mode">Sign in instead</button>
+            </div>
+          </form>
+          <form id="caller-code-form" class="form-stack" method="post" hidden>
+            <label>Text message code <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{4,10}" required></label>
+            <div class="form-actions">
+              <button type="submit" class="button primary">Verify code</button>
+              <button type="button" class="button secondary" id="caller-back">Back to phone number</button>
+            </div>
+          </form>
+          <div class="form-actions" id="caller-account" hidden>
+            <a href="#home" class="button primary">Continue to Nayana</a>
+            <button type="button" class="button secondary" id="caller-sign-out">Sign out</button>
+          </div>
+          <button class="button secondary" type="button" id="caller-retry" hidden>Retry</button>
+          <p class="form-actions"><a href="#register">Choose a different role</a></p>
+        </section>
+        <section id="page-home" hidden aria-labelledby="home-heading">
           <div class="intro"><h1 id="home-heading">Call a volunteer</h1><p>Get help from a sighted volunteer.</p></div>
           <div class="home-actions">
             <button type="button" class="button primary" data-request data-mode="video"><svg><use href="#video"/></svg> Video call</button>
@@ -52,6 +83,7 @@
         </section>
         <section id="page-volunteer" hidden aria-labelledby="volunteer-heading">
           <div class="intro"><h1 id="volunteer-heading">Volunteer availability</h1></div>
+          <p class="form-actions"><a href="#register">Choose a different role</a></p>
           <section class="panel sub-panel availability" aria-label="Volunteers online">
             <div class="availability-chip" id="availability-chip"><span></span><span id="availability-badge">Connecting</span></div>
             <p id="availability-copy" role="status">Checking for available volunteers.</p>
@@ -106,6 +138,9 @@
         </section>
         <section id="page-settings" hidden aria-labelledby="settings-heading">
           <div class="intro"><h1 id="settings-heading">Settings</h1></div>
+          <div class="form-actions">
+            <a href="#register" class="button secondary">Registration and accounts</a>
+          </div>
           <section class="panel sub-panel" aria-labelledby="saved-volunteer-heading">
             <h2 id="saved-volunteer-heading" tabindex="-1">Saved volunteer</h2>
             <p>Save one volunteer on this device. Enter at least one way to reach them.</p>

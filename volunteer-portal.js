@@ -41,9 +41,9 @@ export function createVolunteerPortal(request, preview, onApproval) {
     get('volunteer-account-actions').hidden = !configured || status === 'signed_out';
     get('refresh-application').hidden = status !== 'pending_review';
     get('approved-volunteer-tools').hidden = status !== 'approved';
-    onApproval(status === 'approved');
+    onApproval(status === 'approved', status);
     if (!configured) {
-      applicationStatus.textContent = preview ? 'Volunteer registration is unavailable in this preview.' :
+      applicationStatus.textContent = preview ? 'Volunteer registration requires the live Nayana service to verify your phone and identity.' :
         'Volunteer registration is unavailable while verification is being set up.';
     } else if (status === 'identity_pending') {
       applicationStatus.textContent = identityState === 'processing' ? 'Stripe is reviewing your identity. Check your status again shortly.' :

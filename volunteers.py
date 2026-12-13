@@ -1,4 +1,4 @@
-"""Volunteer registration, provider checks, and review decisions."""
+"""Nayana account registration, provider checks, and volunteer review."""
 
 from base64 import b64encode, urlsafe_b64decode
 from contextlib import contextmanager
@@ -106,6 +106,7 @@ class VerificationProviders:
 
 class VolunteerDirectory:
     VOLUNTEER_COOKIE = "nayana_volunteer"
+    CALLER_COOKIE = "nayana_caller"
     ADMIN_COOKIE = "nayana_admin"
     CHALLENGE_LIFETIME = 600
 
@@ -160,6 +161,10 @@ class VolunteerDirectory:
                     id TEXT PRIMARY KEY, phone BLOB NOT NULL, provider_id TEXT NOT NULL,
                     expires INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0
                 );
+                CREATE TABLE IF NOT EXISTS callers (
+                    id TEXT PRIMARY KEY, phone_lookup TEXT UNIQUE NOT NULL, profile BLOB NOT NULL,
+                    created_at INTEGER NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS sessions (
                     token_hash TEXT PRIMARY KEY, holder TEXT NOT NULL, expires INTEGER NOT NULL
                 );
@@ -194,7 +199,7 @@ class VolunteerDirectory:
                 raise VolunteerError(HTTPStatus.TOO_MANY_REQUESTS, "Too many attempts. Try again later.")
             self.limits[key] = (count + 1, end)
 
-    def send_code(self, data, client_address):
+    def send_code(self, data, client_address, *, caller=False):
         phone = re.sub(r"[\s()\-]", "", required_text(data, "phone number", 35))
         if not re.fullmatch(r"\+[1-9][0-9]{6,14}", phone):
             raise VolunteerError(HTTPStatus.BAD_REQUEST, "Enter your phone number with its country code, such as +91 for India.")
@@ -203,7 +208,7 @@ class VolunteerDirectory:
         self.limit(("sms-phone", phone_lookup), 4, 3600)
         self.limit(("sms-service",), 120, 3600)
         provider_id = self.providers.send_code(phone)
-        challenge = secrets.token_urlsafe(24)
+        challenge = ("caller." if caller else "") + secrets.token_urlsafe(24)
         now = int(time())
         with self.db() as db:
             db.execute("DELETE FROM challenges WHERE expires <= ?", (now,))
@@ -211,15 +216,19 @@ class VolunteerDirectory:
                        (challenge, self.encode(phone), provider_id, now + self.CHALLENGE_LIFETIME))
         return {"challenge": challenge}
 
-    def confirm_phone(self, data):
+    def confirm_phone(self, data, *, caller=False):
         challenge = required_text(data, "challenge", 64)
+        if challenge.startswith("caller.") != caller:
+            raise VolunteerError(HTTPStatus.BAD_REQUEST, "Request a new code for this account type.")
         code = required_text(data, "code", 12)
         if not re.fullmatch(r"[0-9]{4,10}", code):
             raise VolunteerError(HTTPStatus.BAD_REQUEST, "Enter the code from the text message.")
         registering = data.get("register") is True
         if registering:
             name = required_text(data, "name", 150)
-            address = required_text(data, "address", 500)
+            profile = {"name": name}
+            if not caller:
+                profile["address"] = required_text(data, "address", 500)
         now = int(time())
         with self.db() as db:
             changed = db.execute("UPDATE challenges SET attempts = attempts + 1 WHERE id = ? AND expires > ? AND attempts < 5",
@@ -231,18 +240,24 @@ class VolunteerDirectory:
             raise VolunteerError(HTTPStatus.BAD_REQUEST, "That code could not be verified. Check the message and try again.")
         phone = self.decode(item["phone"])
         lookup = hmac.new(self.lookup_key, phone.encode(), hashlib.sha256).hexdigest()
+        table = "callers" if caller else "volunteers"
+        cookie_name = self.CALLER_COOKIE if caller else self.VOLUNTEER_COOKIE
         with self.db() as db:
             if not db.execute("DELETE FROM challenges WHERE id = ?", (challenge,)).rowcount:
                 raise VolunteerError(HTTPStatus.CONFLICT, "This code was already used. Request a new one.")
             if registering:
-                profile = self.encode({"name": name, "address": address, "phone": phone})
-                db.execute("INSERT INTO volunteers (id, phone_lookup, profile, created_at) VALUES (?, ?, ?, ?) "
-                           "ON CONFLICT(phone_lookup) DO NOTHING", (secrets.token_urlsafe(18), lookup, profile, now))
-            applicant = db.execute("SELECT * FROM volunteers WHERE phone_lookup = ?", (lookup,)).fetchone()
-            cookie = self.issue_cookie(db, self.VOLUNTEER_COOKIE, applicant["id"], 86400) if applicant else None
-        if not applicant:
-            raise VolunteerError(HTTPStatus.NOT_FOUND, "There is no application for this phone number. Choose Register to apply.")
-        return self.status(applicant), cookie
+                encrypted = self.encode({**profile, "phone": phone})
+                account_id = ("caller." if caller else "") + secrets.token_urlsafe(18)
+                db.execute(f"INSERT INTO {table} (id, phone_lookup, profile, created_at) VALUES (?, ?, ?, ?) "
+                           "ON CONFLICT(phone_lookup) DO NOTHING", (account_id, lookup, encrypted, now))
+            account = db.execute(f"SELECT * FROM {table} WHERE phone_lookup = ?", (lookup,)).fetchone()
+            cookie = self.issue_cookie(db, cookie_name, account["id"], 86400) if account else None
+        if not account:
+            message = "There is no caller account for this phone number. Choose Register first." if caller else (
+                "There is no application for this phone number. Choose Register to apply."
+            )
+            raise VolunteerError(HTTPStatus.NOT_FOUND, message)
+        return (self.caller_status(account) if caller else self.status(account)), cookie
 
     def cookie_value(self, name, token, age):
         secure = "; Secure" if self.secure_cookie else ""
@@ -292,6 +307,16 @@ class VolunteerDirectory:
             return None
         with self.db() as db:
             return db.execute("SELECT * FROM volunteers WHERE id = ?", (holder,)).fetchone()
+
+    def caller(self, cookie_header):
+        holder = self.session(cookie_header, self.CALLER_COOKIE)
+        if not holder or not holder.startswith("caller."):
+            return None
+        with self.db() as db:
+            return db.execute("SELECT * FROM callers WHERE id = ?", (holder,)).fetchone()
+
+    def caller_status(self, account):
+        return {"configured": True, "name": self.decode(account["profile"])["name"] if account else None}
 
     def approved(self, cookie_header):
         applicant = self.volunteer(cookie_header)

@@ -1,4 +1,5 @@
 import { createVolunteerPortal } from './volunteer-portal.js';
+import { createCallerPortal } from './caller-portal.js';
 
 const byId = (id) => document.getElementById(id);
 const accessDialog = byId('access-dialog');
@@ -28,7 +29,7 @@ const notification = byId('notification');
 const installButton = byId('install-app');
 const installDialog = byId('install-dialog');
 const preview = document.querySelector('meta[name="nayana-mode"]').content === 'preview';
-const pages = { home: 'Nayana', volunteer: 'Volunteer availability', read: 'Read text', history: 'Call history', settings: 'Settings', admin: 'Volunteer review' };
+const pages = { home: 'Nayana', register: 'Register', caller: 'Caller registration', volunteer: 'Volunteer availability', read: 'Read text', history: 'Call history', settings: 'Settings', admin: 'Volunteer review' };
 const providers = { browser: 'Nayana', phone: 'Mobile SIM', signal: 'Signal', whatsapp: 'WhatsApp' };
 
 let session;
@@ -41,8 +42,11 @@ let callTrigger;
 let installPrompt;
 let volunteerApproved = false;
 let savedVolunteer = readSetting('nayana-saved-volunteer', null);
+let registeredRole = readSetting('nayana-registered-role', '');
 
-const volunteerPortal = createVolunteerPortal(send, preview, (approved) => {
+const callerPortal = createCallerPortal(send, preview, readSetting, saveSetting, () => rememberRegistration('caller'));
+const volunteerPortal = createVolunteerPortal(send, preview, (approved, status) => {
+  if (status && status !== 'signed_out') rememberRegistration('volunteer');
   volunteerApproved = approved;
   if (!approved) {
     online = false;
@@ -67,6 +71,12 @@ function saveSetting(key, value) {
   } catch {
     return false;
   }
+}
+
+function rememberRegistration(role) {
+  if (registeredRole === role) return;
+  registeredRole = role;
+  saveSetting('nayana-registered-role', role);
 }
 
 function normalizeSavedContact(provider, value) {
@@ -140,7 +150,8 @@ function setText(element, value) {
 function route(focus = false) {
   const hash = location.hash.slice(1);
   if (hash === 'main') return;
-  const page = Object.hasOwn(pages, hash) ? hash : 'home';
+  const requested = Object.hasOwn(pages, hash) ? hash : 'home';
+  const page = requested === 'home' && !registeredRole ? 'register' : requested;
   for (const link of document.querySelectorAll('[data-page]')) {
     if (link.dataset.page === page) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -148,6 +159,7 @@ function route(focus = false) {
   for (const name of Object.keys(pages)) byId(`page-${name}`).hidden = name !== page;
   document.title = page === 'home' ? 'Nayana' : `${pages[page]} — Nayana`;
   if (page === 'history') renderHistory();
+  if (page === 'caller') void callerPortal.refresh();
   if (page === 'volunteer') void volunteerPortal.refreshApplication();
   if (page === 'admin') void volunteerPortal.refreshAdmin();
   if (focus) {
@@ -772,6 +784,6 @@ window.addEventListener('pagehide', (event) => {
   if (session) navigator.sendBeacon('./api/leave', new Blob([JSON.stringify({ token: session.token })], { type: 'application/json' }));
 });
 
-route();
+route(!registeredRole && ['', '#home'].includes(location.hash));
 updateConnectionNote();
 if (!preview) void poll();

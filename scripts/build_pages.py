@@ -8,7 +8,7 @@ from shutil import copyfile
 
 ROOT = Path(__file__).resolve().parents[1]
 ASSETS = (
-    "app.js", "volunteer-portal.js", "styles.css", "manifest.webmanifest",
+    "app.js", "volunteer-portal.js", "caller-portal.js", "styles.css", "manifest.webmanifest",
     "icon-192.png", "icon-512.png", "icon-maskable-512.png",
 )
 
@@ -29,7 +29,7 @@ def build(output):
     version = sha256(worker.encode())
     for name in ("index.html", *ASSETS):
         version.update((output / name).read_bytes())
-    marker = "${cachePrefix}v4"
+    marker = "${cachePrefix}v5"
     if worker.count(marker) != 1:
         raise ValueError("Expected one cache version in sw.js")
     (output / "sw.js").write_text(worker.replace(marker, "${cachePrefix}" + version.hexdigest()[:16]), encoding="utf-8")

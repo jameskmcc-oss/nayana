@@ -51,6 +51,8 @@ p { color: var(--muted); }
 .intro p { margin-top: .55rem; font-size: 1rem; }
 .home-actions { display: grid; gap: .85rem; }
 .home-actions .button { justify-content: flex-start; min-height: 4.5rem; padding-inline: 1.2rem; font-size: 1.15rem; }
+a.button { text-decoration: none; }
+#page-settings > .intro + .form-actions { margin-bottom: 1rem; }
 .panel { background: var(--surface); border: 1px solid var(--border); border-radius: .85rem; padding: 1.12rem; }
 .availability-chip { display: inline-flex; align-items: center; gap: .38rem; padding: .25rem .65rem; border-radius: 1rem; background: #edf1f7; color: #3f5068; font-size: .85rem; font-weight: 750; }
 .availability-chip[data-online="true"] { background: #e1f6eb; color: #176747; }

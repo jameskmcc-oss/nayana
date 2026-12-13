@@ -136,6 +136,32 @@ class VolunteerVerificationTest(unittest.TestCase):
         self.post(self.admin, "admin/decision", decision, expected=409)
         self.assertEqual("approved", self.post(self.admin, "admin/decision", {**decision, "nameReviewed": True})["status"])
 
+    def test_caller_registration_and_sign_in_keep_roles_separate(self):
+        browser = self.volunteer
+        phone = {"phone number": "+12025550199"}
+        self.assertIsNone(self.post(browser, "caller/status")["name"])
+        self.post(browser, "caller/send-code", phone, expected=403, Origin="https://other.example")
+        challenge = self.post(browser, "caller/send-code", phone)["challenge"]
+        registration = {"challenge": challenge, "code": "000000", "register": True, "name": "Test Caller"}
+        self.post(browser, "volunteer/confirm-phone", {**registration, "address": "Example unit"}, expected=400)
+        self.post(browser, "caller/confirm-phone", {**registration, "code": "999999"}, expected=400)
+        self.assertEqual("Test Caller", self.post(browser, "caller/confirm-phone", registration)["name"])
+        self.post(browser, "caller/confirm-phone", registration, expected=400)
+        self.assertIsNone(self.post(self.anonymous, "caller/status")["name"])
+        self.assertEqual("signed_out", self.post(browser, "volunteer/status")["status"])
+        token = self.post(browser, "session")["token"]
+        self.post(browser, "availability", {"token": token, "online": True}, expected=403)
+        self.assertNotIn(b"Test Caller", self.db.read_bytes())
+        self.assertNotIn(b"+12025550199", self.db.read_bytes())
+        self.post(browser, "caller/sign-out")
+        self.assertIsNone(self.post(browser, "caller/status")["name"])
+        challenge = self.post(browser, "caller/send-code", phone)["challenge"]
+        sign_in = {"challenge": challenge, "code": "000000", "register": False}
+        self.assertEqual("Test Caller", self.post(browser, "caller/confirm-phone", sign_in)["name"])
+        self.register()
+        self.assertEqual("Test Caller", self.post(browser, "caller/status")["name"])
+        self.assertEqual("identity_pending", self.post(browser, "volunteer/status")["status"])
+
 
 if __name__ == "__main__":
     unittest.main()

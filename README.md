@@ -2,6 +2,12 @@
 
 Nayana connects blind and low-vision callers with sighted volunteers. The home screen offers **Video call** and **Audio call**. Open **Read text** to ask a volunteer to read aloud what you show them. **Volunteer availability** shows who is ready to help and contains the volunteer sign-in and request controls.
 
+## Register on first open
+
+Choose **I’m blind or have low vision** to make a caller account, or **I want to volunteer** to start a volunteer application. Caller accounts require a name and an SMS-verified phone number. Volunteer applicants provide their legal name, address, and phone number, then complete the SMS and Stripe Identity checks for administrator approval.
+
+The GitHub Pages preview and local instances without verification settings offer a device-only caller profile. This profile asks only for a name and can be used with saved-volunteer shortcuts. Full caller and volunteer registration use the configured Python service. You can return to either registration or sign-in flow from **Settings → Registration and accounts**.
+
 ## Call a saved volunteer
 
 Open **Settings**, enter the name of a volunteer you already know and at least one contact method, then choose **Save volunteer**. From **Audio call** or **Video call**, choose **Saved volunteer** and open the calling app. Mobile SIM opens the phone dialer for audio only. Signal and WhatsApp open the volunteer's chat so you can start the requested call in that app.
@@ -50,7 +56,7 @@ Call history and accessibility preferences are stored in the current browser. Hi
 | `NAYANA_TWILIO_KEY`, `NAYANA_TWILIO_SECRET` | Twilio API key SID and secret with permission to start and check verifications. |
 | `NAYANA_TRUST_PROXY` | Optional. Set to `1` only when a trusted loopback proxy overwrites `X-Real-IP` with the client IP. Nayana uses the peer address otherwise. |
 
-Nayana encrypts the submitted name, address, and phone number at rest. The review queue is private. Stripe handles identity documents, and Nayana keeps the verification reference, outcome, and name match result. The registered address is self-reported. If proof of address becomes a requirement, choose a provider flow that supports it before treating addresses as verified.
+Nayana encrypts caller and volunteer account details at rest. The volunteer review queue is private. Stripe handles identity documents, and Nayana keeps the verification reference, outcome, and name match result. Volunteer addresses are self-reported. If proof of address becomes a requirement, choose a provider flow that supports it before treating addresses as verified.
 
 See [Stripe Identity verification outcomes](https://docs.stripe.com/identity/handle-verification-outcomes) and [Twilio Verify setup](https://www.twilio.com/docs/verify/api).
 

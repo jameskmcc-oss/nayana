@@ -23,6 +23,7 @@ ASSETS = {
     "/styles.css": ("styles.css", "text/css; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
     "/volunteer-portal.js": ("volunteer-portal.js", "text/javascript; charset=utf-8"),
+    "/caller-portal.js": ("caller-portal.js", "text/javascript; charset=utf-8"),
     "/sw.js": ("sw.js", "text/javascript; charset=utf-8"),
     "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
     "/icon-192.png": ("icon-192.png", "image/png"),
@@ -38,6 +39,7 @@ END_TTL = 90
 CALL_ACTIONS = {"session", "poll", "availability", "request", "accept", "signal", "end", "leave"}
 CALL_PROVIDERS = ("browser", "phone", "signal", "whatsapp")
 VOLUNTEER_ACTIONS = {"status", "send-code", "confirm-phone", "identity", "refresh-identity", "sign-out"}
+CALLER_ACTIONS = {"status", "send-code", "confirm-phone", "sign-out"}
 ADMIN_ACTIONS = {"status", "sign-in", "sign-out", "queue", "decision"}
 
 
@@ -290,7 +292,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def volunteer_action(self, action, data, cookies):
         area, _, operation = action.partition("/")
-        if not ((area == "volunteer" and operation in VOLUNTEER_ACTIONS) or (area == "admin" and operation in ADMIN_ACTIONS)):
+        allowed = {"volunteer": VOLUNTEER_ACTIONS, "caller": CALLER_ACTIONS, "admin": ADMIN_ACTIONS}
+        if operation not in allowed.get(area, ()):
             raise APIError(HTTPStatus.NOT_FOUND, "Action not found.")
         directory = self.volunteers
         if not directory:
@@ -299,6 +302,14 @@ class Handler(BaseHTTPRequestHandler):
             raise APIError(HTTPStatus.SERVICE_UNAVAILABLE, "Volunteer verification has not been set up.")
         if self.headers.get("Origin") != directory.origin:
             raise APIError(HTTPStatus.FORBIDDEN, "Open Nayana on its configured address to continue.")
+        if area == "caller":
+            if operation == "status":
+                return directory.caller_status(directory.caller(cookies)), None
+            if operation == "send-code":
+                return directory.send_code(data, self.request_address(), caller=True), None
+            if operation == "confirm-phone":
+                return directory.confirm_phone(data, caller=True)
+            return directory.caller_status(None), directory.logout(cookies, directory.CALLER_COOKIE)
         if area == "volunteer":
             if operation == "status":
                 return directory.status(directory.volunteer(cookies)), None
