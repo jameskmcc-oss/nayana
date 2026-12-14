@@ -253,8 +253,8 @@ export function createVolunteerPortal(request, preview, onApproval) {
       }
       queue.append(card);
     }
-    const count = applications.filter((item) => item.status === 'pending_review').length;
-    reviewStatus.textContent = announcement || `${count} ${count === 1 ? 'application awaits' : 'applications await'} review.`;
+    const awaitingReview = applications.some((item) => item.status === 'pending_review');
+    reviewStatus.textContent = announcement || (awaitingReview ? 'Applications are awaiting review.' : 'No applications are awaiting review.');
   }
 
   async function refreshAdmin() {

@@ -307,12 +307,12 @@ async function api(action, data = {}) {
 
 function renderAvailability(count) {
   const connected = Number.isInteger(count);
-  byId('availability-chip').dataset.online = String(connected && count > 0);
-  setText(byId('availability-badge'), !connected ? 'Unavailable' : count > 0 ? 'Available' : 'None online');
+  const available = connected && count > 0;
+  byId('availability-chip').dataset.online = String(available);
+  setText(byId('availability-badge'), !connected ? 'Unavailable' : available ? 'Available' : 'None online');
   let message = callingUnavailable() || 'Nayana is reconnecting.';
   if (connected) {
-    message = count === 0 ? 'No volunteers are free right now. You can still request a call.' :
-      count === 1 ? '1 volunteer is ready to take a call.' : `${count} volunteers are ready to take a call.`;
+    message = available ? 'You can request a call now.' : 'You can still request a call while volunteers are unavailable.';
   }
   setText(byId('availability-copy'), message);
 }
@@ -325,13 +325,12 @@ function renderVolunteer(requests) {
   if (key === incomingKey) return;
   incomingKey = key;
   const incomingLink = byId('incoming-link');
-  const count = online && !activeCall ? requests.length : 0;
-  if (count && incomingLink.hidden && location.hash !== '#volunteer') {
+  const hasRequests = online && !activeCall && requests.length > 0;
+  if (hasRequests && incomingLink.hidden && location.hash !== '#volunteer') {
     setText(notification, 'Incoming assistance call. Open Volunteer availability to answer.');
   }
-  if (!count && notification.textContent.startsWith('Incoming assistance call')) notification.textContent = '';
-  incomingLink.hidden = !count;
-  setText(incomingLink.querySelector('span'), count > 1 ? `${count} incoming calls` : 'Incoming call');
+  if (!hasRequests && notification.textContent.startsWith('Incoming assistance call')) notification.textContent = '';
+  incomingLink.hidden = !hasRequests;
   const focusedRequest = incoming.contains(document.activeElement);
   incoming.replaceChildren();
   if (!requests.length) {
