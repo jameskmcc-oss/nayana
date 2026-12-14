@@ -1,9 +1,9 @@
 const cachePrefix = `nayana:${self.registration.scope}:`;
-const cacheVersion = `${cachePrefix}v8`;
+const cacheVersion = `${cachePrefix}v9`;
 const shell = new URL('./index.html', self.registration.scope).href;
 const files = new Set([
   './index.html', './styles.css', './app.js', './volunteer-portal.js', './caller-portal.js', './manifest.webmanifest',
-  './icon-192.png', './icon-512.png', './icon-maskable-512.png',
+  './icon-192.png', './icon-512.png', './icon-maskable-512.png', './volunteer.png',
 ].map((path) => new URL(path, self.registration.scope).href));
 
 self.addEventListener('install', (event) => {

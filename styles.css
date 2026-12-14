@@ -49,21 +49,29 @@ h2 { font-size: 1.15rem; line-height: 1.3; letter-spacing: -.024em; }
 p { color: var(--muted); }
 .intro { margin-bottom: 1.65rem; }
 .intro p { margin-top: .55rem; font-size: 1rem; }
-.welcome-intro {
+.welcome-banner {
   display: grid;
-  justify-items: center;
-  gap: clamp(1rem, 5vw, 2rem);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 38%);
+  align-items: center;
+  gap: 1rem;
   margin-bottom: 1.25rem;
-  padding: clamp(1.5rem, 6vw, 3rem) clamp(.85rem, 4vw, 2rem);
-  border: 1px solid var(--border);
+  padding: 0 clamp(.85rem, 4vw, 2rem) 0 clamp(1rem, 5vw, 2.5rem);
   border-radius: 1rem;
-  background: var(--surface);
-  text-align: center;
+  overflow: hidden;
+  background: linear-gradient(113deg, #2545d2 5%, #304fe0 63%, #3e5eec);
+  color: #fff;
 }
-.welcome-intro h1 { font-size: clamp(1.7rem, 5vw, 2.6rem); }
-.welcome-intro h1 span { display: block; text-wrap: balance; }
-.welcome-intro h1 span + span { margin-top: .35em; color: var(--blue); }
-.welcome-intro img { width: clamp(4.25rem, 16vw, 6.25rem); height: auto; }
+.welcome-banner h1 { padding-block: clamp(1.5rem, 4vw, 2.5rem); font-size: clamp(1.7rem, 4vw, 2.6rem); }
+.welcome-banner h1 span { display: block; text-wrap: balance; }
+.welcome-banner h1 span + span { margin-top: .35em; }
+.welcome-banner h1:focus-visible { outline-color: #fff; outline-offset: 0; }
+.welcome-banner img { display: block; align-self: end; width: 100%; height: auto; aspect-ratio: 1; object-fit: contain; object-position: bottom; }
+.high-contrast .welcome-banner { background: #1735ab; }
+@media (max-width: 32rem) {
+  .welcome-banner { grid-template-columns: minmax(0, 1fr); gap: .75rem; justify-items: center; padding-inline: 1rem; text-align: center; }
+  .welcome-banner h1 { padding-block: 1.25rem 0; }
+  .welcome-banner img { width: clamp(6.5rem, 29vw, 9rem); }
+}
 .home-actions { display: grid; gap: .85rem; }
 .home-actions .button { justify-content: flex-start; min-height: 4.5rem; padding-inline: 1.2rem; font-size: 1.15rem; }
 a.button { text-decoration: none; }
