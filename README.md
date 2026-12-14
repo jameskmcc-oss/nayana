@@ -4,7 +4,7 @@ Nayana connects blind and low-vision callers with sighted volunteers. The home s
 
 ## Register on first open
 
-Choose **I’m blind or have low vision** to make a caller account, or **I want to volunteer** to register as a volunteer. Caller accounts require a name and an SMS-verified phone number. New volunteers provide their name, address, and mobile number. Confirming the SMS code completes registration and enables **Go online**.
+Choose **I need visual assistance** to make a caller account, or **I want to volunteer** to register as a volunteer. Caller accounts require a name and an SMS-verified phone number. New volunteers provide their name, address, and mobile number. Confirming the SMS code completes registration and enables **Go online**.
 
 The GitHub Pages preview and local instances without verification settings offer a device-only caller profile. This profile asks only for a name and can be used with saved-volunteer shortcuts. Full caller and volunteer registration use the configured Python service. You can return to either registration or sign-in flow from **Settings → Registration and accounts**.
 
